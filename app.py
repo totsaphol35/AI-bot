@@ -1,10 +1,10 @@
 import os
 import sys
+import hmac
 import time
 import json
 import datetime
 import threading
-import py_compile
 import requests
 import numpy as np
 import pandas as pd
@@ -15,20 +15,61 @@ from linebot.exceptions import InvalidSignatureError
 from linebot.models import MessageEvent, TextMessage, TextSendMessage
 
 # ==========================================
-# 1. การตั้งค่าหลัก & Environment Variables
+# 0. ประวัติเวอร์ชัน (Version & Changelog)
 # ==========================================
-MODEL_VERSION = "1.7.1-dashboard-auth-fix"
+MODEL_VERSION = "1.9.0-discord-only-alerts-secure"
 
+VERSION_HISTORY = [
+    {
+        "version": "1.9.0-discord-only-alerts-secure",
+        "date": "2026-11-30",
+        "added": "เพิ่ม VERSION_HISTORY + คำสั่ง /changelog, ใช้ hmac.compare_digest ตรวจ Passcode, ล็อกสิทธิ์ /upgrade และ /merge เข้มงวด",
+        "changed": "ย้ายการแจ้งเตือนอัตโนมัติ (SMC M15, แนวรับ-แนวต้าน, Breakout/Cut-Loss) ไปส่งเฉพาะ Discord เพื่อประหยัดโควตา LINE OA ฟรี",
+        "removed": "เอาการยิง LINE Push Message อัตโนมัติออกจาก Background Scanner (LINE จะตอบเฉพาะเมื่อผู้ใช้พิมพ์คำสั่งเท่านั้น)"
+    },
+    {
+        "version": "1.8.0-news-breakout-pro",
+        "date": "2026-11-30",
+        "added": "เพิ่มระบบดึงข่าวรายตัว + AI สรุปทิศทางข่าว (Cache 30 นาที), คำสั่ง /news, และระบบแจ้งเตือน Breakout / Cut-Loss (> 0.5 ATR)",
+        "changed": "ปรับการคำนวณแนวรับ-แนวต้านให้แยกแท่งก่อนหน้าเพื่อตรวจจับการทะลุแนวแม่นยำขึ้น",
+        "removed": "ไม่มี"
+    },
+    {
+        "version": "1.7.1-dashboard-auth-fix",
+        "date": "2026-11-30",
+        "added": "เพิ่ม Route /api/auth สำหรับตรวจสอบรหัสผ่านหน้า Dashboard ทันทีโดยไม่รอสแกนตลาด",
+        "changed": "เปลี่ยน /scan_support เป็น Async Thread + period='5d' เพื่อแก้ปัญหา Timeout",
+        "removed": "ไม่มี"
+    },
+    {
+        "version": "1.7.0-universal-dashboard-pro",
+        "date": "2026-11-30",
+        "added": "เพิ่มหน้า Web Dashboard (/dashboard), ระบบสแกน S/R + บันทึก Touch Log (sr_touch_logs.json), คืนคำสั่ง /summary, /scan_support, /list",
+        "changed": "รวมระบบสแกน S/R และ Dashboard API เข้าไว้ใน app.py",
+        "removed": "ไม่มี"
+    },
+    {
+        "version": "1.5.4-issue-10",
+        "date": "2026-11-28",
+        "added": "ฐานระบบ Axion V5.0 Universal SMC M15 + คำสั่งควบคุมผ่าน LINE (/ping, /version, /upgrade, /merge)",
+        "changed": "เชื่อมต่อ GitHub Auto-Upgrade Workflow",
+        "removed": "ไม่มี"
+    }
+]
+
+# ==========================================
+# 1. การตั้งค่าหลัก & Environment Variables (ห้ามเขียน Key ลงโค้ดเด็ดขาด)
+# ==========================================
 app = Flask(__name__)
 
 LINE_CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "")
 LINE_CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET", "")
-LINE_USER_ID = os.getenv("LINE_USER_ID", "")          # User ID ส่วนตัว (ขึ้นต้นด้วย U...)
-GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")          # GitHub Token สำหรับ /upgrade และ /merge
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")      # Gemini API Key
+LINE_USER_ID = os.getenv("LINE_USER_ID", "")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")
-SCAN_INTERVAL_SEC = int(os.getenv("SCAN_INTERVAL_SEC", "900"))  # สแกนทุก 15 นาที
-DASHBOARD_PASSCODE = os.getenv("DASHBOARD_PASSCODE", "axion1234") # รหัสผ่านเข้าหน้าเว็บ
+SCAN_INTERVAL_SEC = int(os.getenv("SCAN_INTERVAL_SEC", "900"))
+DASHBOARD_PASSCODE = os.getenv("DASHBOARD_PASSCODE", "axion1234")
 
 line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN) if LINE_CHANNEL_ACCESS_TOKEN else None
 handler = WebhookHandler(LINE_CHANNEL_SECRET) if LINE_CHANNEL_SECRET else None
@@ -41,10 +82,68 @@ UNIVERSAL_WATCHLIST = [
 ]
 
 last_universal_alert = {}
+last_sr_alert = {}
+NEWS_CACHE = {}  # {symbol: {"ts": float, "summary": str}}
 LOG_FILE = "sr_touch_logs.json"
 
 # ==========================================
-# 2. ระบบบันทึก Log และสแกนแนวรับ-แนวต้าน (S/R)
+# 2. ระบบดึงข่าวรายตัว & AI วิเคราะห์ทิศทางข่าว
+# ==========================================
+def fetch_asset_news_sentiment(symbol, name):
+    now = time.time()
+    cached = NEWS_CACHE.get(symbol)
+    if cached and (now - cached["ts"]) < 1800:  # Cache 30 นาที
+        return cached["summary"]
+
+    headlines = []
+    try:
+        ticker = yf.Ticker(symbol)
+        raw_news = ticker.news or []
+        for item in raw_news[:3]:
+            title = item.get("title") or (item.get("content") or {}).get("title")
+            if title:
+                headlines.append(title.strip())
+    except Exception as e:
+        print(f"News fetch error ({symbol}): {e}")
+
+    if not headlines:
+        summary = "⚪ กลาง — ยังไม่มีข่าวใหม่"
+        NEWS_CACHE[symbol] = {"ts": now, "summary": summary}
+        return summary
+
+    if not GEMINI_API_KEY:
+        summary = f"📰 {headlines[0][:65]}..."
+        NEWS_CACHE[symbol] = {"ts": now, "summary": summary}
+        return summary
+
+    prompt = (
+        f"วิเคราะห์ทิศทางข่าวล่าสุดของ {name} ({symbol}) จากหัวข้อข่าวนี้:\n"
+        + "\n".join([f"- {h}" for h in headlines])
+        + "\nตอบกลับสั้นๆ แค่ 1 บรรทัดตามรูปแบบนี้เป๊ะๆ: "
+        "[🟢 บวก / 🔴 ลบ / ⚪ กลาง] — <สรุปใจความสำคัญภาษาไทยไม่เกิน 15 คำ>"
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 80}
+    }
+
+    summary = f"📰 {headlines[0][:60]}..."
+    for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+            res = requests.post(url, json=payload, timeout=12)
+            if res.ok:
+                ai_txt = res.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                summary = ai_txt.splitlines()[0][:120]
+                break
+        except Exception:
+            continue
+
+    NEWS_CACHE[symbol] = {"ts": now, "summary": summary}
+    return summary
+
+# ==========================================
+# 3. ระบบบันทึก Log และสแกนแนวรับ-แนวต้าน + Breakout/Cut-Loss
 # ==========================================
 def load_touch_logs():
     if not os.path.exists(LOG_FILE):
@@ -68,7 +167,7 @@ def save_touch_log(entry):
         json.dump(logs, f, ensure_ascii=False, indent=2)
     return True
 
-def scan_support_resistance(symbol, name, interval="15m", period="5d"):
+def scan_support_resistance(symbol, name, interval="15m", period="5d", include_news=True):
     try:
         df = yf.download(symbol, period=period, interval=interval, progress=False, auto_adjust=True)
         if df is None or df.empty or len(df) < 40:
@@ -92,8 +191,8 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d"):
         atr = float(tr.ewm(alpha=1/14, adjust=False).mean().iloc[-1])
 
         window = 5
-        recent_h = highs[-100:]
-        recent_l = lows[-100:]
+        recent_h = highs[-101:-1] if len(highs) > 101 else highs[:-1]
+        recent_l = lows[-101:-1] if len(lows) > 101 else lows[:-1]
         resistances, supports = [], []
 
         for i in range(window, len(recent_h) - window):
@@ -103,10 +202,11 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d"):
                 supports.append(float(recent_l[i]))
 
         current_price = float(closes[-1])
+        prev_bar_price = float(closes[-2])
         bar_time = str(times[-1])
 
-        valid_sup = [s for s in supports if s <= current_price + (atr * 0.2)]
-        valid_res = [r for r in resistances if r >= current_price - (atr * 0.2)]
+        valid_sup = [s for s in supports if s <= prev_bar_price + (atr * 0.3)]
+        valid_res = [r for r in resistances if r >= prev_bar_price - (atr * 0.3)]
 
         nearest_sup = max(valid_sup) if valid_sup else float(np.min(recent_l))
         nearest_res = min(valid_res) if valid_res else float(np.max(recent_h))
@@ -119,35 +219,48 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d"):
         dist_res_pct = ((nearest_res - current_price) / current_price) * 100
 
         status = "ปกติ (กลางกรอบ)"
+        alert_type = None
         alert_triggered = False
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
 
-        if abs(current_price - nearest_sup) <= (atr * 0.5):
-            status = f"🟢 ใกล้แนวรับ (ชนครั้งที่ {sup_touches})"
+        if current_price < nearest_sup - (atr * 0.5):
+            status = "🚨 BREAKDOWN / CUT-LOSS (หลุดแนวรับ)"
+            alert_type = "BREAKDOWN (หลุดแนวรับ/Cut-Loss)"
             alert_triggered = True
             save_touch_log({
-                "timestamp": now_str,
-                "bar_time": bar_time,
-                "symbol": symbol,
-                "name": name,
-                "zone_type": "SUPPORT (แนวรับ)",
-                "level": round(nearest_sup, 4),
-                "price": round(current_price, 4),
-                "touches": sup_touches
+                "timestamp": now_str, "bar_time": bar_time, "symbol": symbol, "name": name,
+                "zone_type": alert_type, "level": round(nearest_sup, 4),
+                "price": round(current_price, 4), "touches": sup_touches
+            })
+        elif current_price > nearest_res + (atr * 0.5):
+            status = "🚀 BREAKOUT (ทะลุแนวต้าน)"
+            alert_type = "BREAKOUT (ทะลุแนวต้าน)"
+            alert_triggered = True
+            save_touch_log({
+                "timestamp": now_str, "bar_time": bar_time, "symbol": symbol, "name": name,
+                "zone_type": alert_type, "level": round(nearest_res, 4),
+                "price": round(current_price, 4), "touches": res_touches
+            })
+        elif abs(current_price - nearest_sup) <= (atr * 0.5):
+            status = f"🟢 ใกล้แนวรับ (ชนครั้งที่ {sup_touches})"
+            alert_type = "SUPPORT (แนวรับ)"
+            alert_triggered = True
+            save_touch_log({
+                "timestamp": now_str, "bar_time": bar_time, "symbol": symbol, "name": name,
+                "zone_type": alert_type, "level": round(nearest_sup, 4),
+                "price": round(current_price, 4), "touches": sup_touches
             })
         elif abs(nearest_res - current_price) <= (atr * 0.5):
             status = f"🔴 ใกล้แนวต้าน (ชนครั้งที่ {res_touches})"
+            alert_type = "RESISTANCE (แนวต้าน)"
             alert_triggered = True
             save_touch_log({
-                "timestamp": now_str,
-                "bar_time": bar_time,
-                "symbol": symbol,
-                "name": name,
-                "zone_type": "RESISTANCE (แนวต้าน)",
-                "level": round(nearest_res, 4),
-                "price": round(current_price, 4),
-                "touches": res_touches
+                "timestamp": now_str, "bar_time": bar_time, "symbol": symbol, "name": name,
+                "zone_type": alert_type, "level": round(nearest_res, 4),
+                "price": round(current_price, 4), "touches": res_touches
             })
+
+        news_sentiment = fetch_asset_news_sentiment(symbol, name) if include_news else "-"
 
         return {
             "symbol": symbol,
@@ -160,7 +273,9 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d"):
             "dist_sup_pct": round(dist_sup_pct, 2),
             "dist_res_pct": round(dist_res_pct, 2),
             "status": status,
+            "alert_type": alert_type,
             "alert": alert_triggered,
+            "news": news_sentiment,
             "bar_time": bar_time
         }
     except Exception as e:
@@ -168,7 +283,7 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d"):
         return None
 
 # ==========================================
-# 3. ฟังก์ชันดึงข้อมูล & แกนวิเคราะห์ SMC M15
+# 4. ฟังก์ชันดึงข้อมูล & แกนวิเคราะห์ SMC M15
 # ==========================================
 def fetch_clean_history(symbol, period="1mo", interval="15m"):
     try:
@@ -436,71 +551,79 @@ def analyze_universal_smc_m15(symbol="GC=F", interval="15m", min_score=75):
     }
 
 # ==========================================
-# 4. ระบบแจ้งเตือนส่วนตัว (LINE + DISCORD)
+# 5. ระบบแจ้งเตือนอัตโนมัติ (ส่งเข้า DISCORD เท่านั้น เพื่อประหยัดโควตา LINE ฟรี)
 # ==========================================
-def send_personal_line_alert(text_msg):
-    if not line_bot_api or not LINE_USER_ID:
+def send_discord_alert(text_msg):
+    if not DISCORD_WEBHOOK_URL:
         return
     try:
-        line_bot_api.push_message(LINE_USER_ID, TextSendMessage(text=text_msg))
+        requests.post(DISCORD_WEBHOOK_URL, json={"content": text_msg[:1900]}, timeout=10)
     except Exception as e:
-        print(f"LINE Push Alert error: {e}")
+        print(f"Discord alert error: {e}")
 
 def scan_universal_and_notify_all():
     results = []
     for item in UNIVERSAL_WATCHLIST:
         sym = item["symbol"]
+        # 1) สแกนสัญญาณ SMC M15 -> ส่งเข้า Discord เท่านั้น
         res = analyze_universal_smc_m15(sym, interval="15m", min_score=item["min_score"])
-        if not res or not res.get("signal"):
-            continue
+        if res and res.get("signal"):
+            sig = res["signal"]
+            if sig["bar_time"] != last_universal_alert.get(sym):
+                last_universal_alert[sym] = sig["bar_time"]
+                icon = "🟢" if sig["type"] == "BUY" else "🔴"
+                fmt = ",.2f" if sym in ["GC=F", "BTC-USD"] else ",.4f"
+                news_txt = fetch_asset_news_sentiment(sym, item["name"])
 
-        sig = res["signal"]
-        if sig["bar_time"] != last_universal_alert.get(sym):
-            last_universal_alert[sym] = sig["bar_time"]
-            icon = "🟢" if sig["type"] == "BUY" else "🔴"
-            fmt = ",.2f" if sym in ["GC=F", "BTC-USD"] else ",.4f"
-
-            line_msg = (
-                f"{icon} AXION V5.0 | {item['name']} {sig['tag']}\n"
-                f"สัญญาณ: {sig['type']} (AI Score {sig['score']}%)\n"
-                f"มหภาค: {res['trend']}\n"
-                f"━━━━━━━━━━━━━━\n"
-                f"🎯 Entry: {sig['entry']:{fmt}}\n"
-                f"🛑 SL: {sig['sl']:{fmt}}\n"
-                f"✅ TP1: {sig['tp1']:{fmt}}\n"
-                f"✅ TP2: {sig['tp2']:{fmt}}\n"
-                f"✅ TP3: {sig['tp3']:{fmt}}"
-            )
-            send_personal_line_alert(line_msg)
-
-            if DISCORD_WEBHOOK_URL:
                 discord_msg = (
                     f"{icon} **[AXION V5.0 • {item['name']} M15 {sig['type']} {sig['tag']} | SCORE {sig['score']}%]**\n"
                     f"• มหภาค: {res['trend']}\n"
+                    f"• ข่าว AI: {news_txt}\n"
                     f"• Entry: `{sig['entry']:{fmt}}` | SL: `{sig['sl']:{fmt}}`\n"
                     f"• TP1: `{sig['tp1']:{fmt}}` | TP2: `{sig['tp2']:{fmt}}` | TP3: `{sig['tp3']:{fmt}}`"
                 )
-                try:
-                    requests.post(DISCORD_WEBHOOK_URL, json={"content": discord_msg}, timeout=10)
-                except Exception as e:
-                    print(f"Discord alert error ({sym}): {e}")
-        results.append(res)
+                send_discord_alert(discord_msg)
+            results.append(res)
+
+        # 2) สแกนแนวรับ-แนวต้าน & Breakout / Cut-Loss -> ส่งเข้า Discord เท่านั้น
+        sr = scan_support_resistance(sym, item["name"], interval="15m", period="5d", include_news=True)
+        if sr and sr.get("alert"):
+            alert_key = f"{sr['bar_time']}_{sr['alert_type']}"
+            if last_sr_alert.get(sym) != alert_key:
+                last_sr_alert[sym] = alert_key
+                sr_msg = (
+                    f"📡 **[AXION S/R & BREAKOUT ALERT]**\n"
+                    f"• สินทรัพย์: **{item['name']}** (`{sr['price']}`)\n"
+                    f"• สถานะ: {sr['status']}\n"
+                    f"• แนวรับ: `{sr['support']}` ({sr['sup_touches']}x) | แนวต้าน: `{sr['resistance']}` ({sr['res_touches']}x)\n"
+                    f"• ข่าว AI: {sr['news']}"
+                )
+                send_discord_alert(sr_msg)
     return results
 
 def background_scanner_loop():
+    time.sleep(45)  # รอให้ Render บูตเสร็จและผ่าน Health Check ก่อนเริ่มสแกน
     while True:
         try:
-            print(f"[{time.strftime('%H:%M:%S')}] Running Axion V5.0 Universal Scan...")
+            print(f"[{time.strftime('%H:%M:%S')}] Running Axion V5.0 Universal & S/R Scan (Discord Only)...")
             scan_universal_and_notify_all()
         except Exception as e:
             print(f"Background scan error: {e}")
         time.sleep(SCAN_INTERVAL_SEC)
 
 # ==========================================
-# 5. Flask Routes & LINE Webhook & Dashboard API
+# 6. Flask Routes & Security & Dashboard API
 # ==========================================
 def check_passcode():
-    return request.headers.get("X-Passcode", "") == DASHBOARD_PASSCODE
+    provided = request.headers.get("X-Passcode", "")
+    if not provided or not DASHBOARD_PASSCODE:
+        return False
+    return hmac.compare_digest(provided, DASHBOARD_PASSCODE)
+
+def is_authorized_owner(uid):
+    if not LINE_USER_ID or not uid:
+        return False
+    return hmac.compare_digest(uid, LINE_USER_ID)
 
 @app.route("/", methods=["GET"])
 def health_check():
@@ -514,7 +637,7 @@ def dashboard_page():
 def api_auth():
     if not check_passcode():
         return jsonify({"error": "Unauthorized"}), 401
-    return jsonify({"ok": True, "version": MODEL_VERSION}), 200
+    return jsonify({"ok": True, "version": MODEL_VERSION, "changelog": VERSION_HISTORY[:5]}), 200
 
 @app.route("/api/sr-radar", methods=["GET"])
 def api_sr_radar():
@@ -522,7 +645,7 @@ def api_sr_radar():
         return jsonify({"error": "Unauthorized"}), 401
     items = []
     for w in UNIVERSAL_WATCHLIST:
-        r = scan_support_resistance(w["symbol"], w["name"], interval="15m", period="5d")
+        r = scan_support_resistance(w["symbol"], w["name"], interval="15m", period="5d", include_news=True)
         if r:
             items.append(r)
     return jsonify({"version": MODEL_VERSION, "items": items}), 200
@@ -539,13 +662,13 @@ def api_upgrade():
         return jsonify({"error": "Unauthorized"}), 401
     detail = (request.json or {}).get("detail", "").strip()
     if not detail or not GITHUB_TOKEN:
-        return jsonify({"message": "❌ ข้อมูลไม่ครบหรือยังไม่ได้ตั้งค่า GITHUB_TOKEN"}), 400
+        return jsonify({"message": "❌ ข้อมูลไม่ครบหรือยังไม่ได้ตั้งค่าสิทธิ์ GitHub"}), 400
     headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
     payload = {"title": f"[UPGRADE] {detail[:60]}", "body": detail}
     r = requests.post("https://api.github.com/repos/totsaphol35/AI-bot/issues", json=payload, headers=headers, timeout=15)
     if r.status_code in (200, 201):
-        return jsonify({"message": f"✅ ส่งคำสั่งสำเร็จ (Issue #{r.json().get('number')}) รอรับแจ้งเตือนใน LINE ภายใน 1-2 นาที"}), 200
-    return jsonify({"message": f"❌ GitHub Error ({r.status_code}): {r.text}"}), 500
+        return jsonify({"message": f"✅ ส่งคำสั่งสำเร็จ (Issue #{r.json().get('number')})"}), 200
+    return jsonify({"message": f"❌ GitHub Error (Status {r.status_code})"}), 500
 
 @app.route("/api/merge", methods=["POST"])
 def api_merge():
@@ -553,12 +676,12 @@ def api_merge():
         return jsonify({"error": "Unauthorized"}), 401
     pr_num = str((request.json or {}).get("pr_number", "")).strip()
     if not pr_num.isdigit() or not GITHUB_TOKEN:
-        return jsonify({"message": "❌ เลข PR ไม่ถูกต้องหรือยังไม่ได้ตั้งค่า GITHUB_TOKEN"}), 400
+        return jsonify({"message": "❌ เลข PR ไม่ถูกต้องหรือยังไม่ได้ตั้งค่าสิทธิ์ GitHub"}), 400
     headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
     r = requests.put(f"https://api.github.com/repos/totsaphol35/AI-bot/pulls/{pr_num}/merge", json={"merge_method": "merge"}, headers=headers, timeout=15)
     if r.status_code == 200:
         return jsonify({"message": f"🚀 Merge PR #{pr_num} สำเร็จแล้ว Render กำลังอัปเดตใน 1-2 นาที"}), 200
-    return jsonify({"message": f"❌ Merge Error ({r.status_code}): {r.text}"}), 500
+    return jsonify({"message": f"❌ Merge Error (Status {r.status_code})"}), 500
 
 @app.route("/trigger-scan", methods=["GET"])
 def manual_trigger_scan():
@@ -577,22 +700,39 @@ def callback():
         abort(400)
     return "OK"
 
+# ==========================================
+# 7. LINE Webhook Commands (ตอบกลับเฉพาะเมื่อผู้ใช้พิมพ์คำสั่ง)
+# ==========================================
 def run_scan_support_async(target_uid):
     try:
-        lines = ["🛡️ AXION SUPPORT & RESISTANCE SCAN (M15)"]
+        lines = ["🛡️ AXION S/R & BREAKOUT SCAN (M15)"]
         for item in UNIVERSAL_WATCHLIST:
-            r = scan_support_resistance(item["symbol"], item["name"], interval="15m", period="5d")
+            r = scan_support_resistance(item["symbol"], item["name"], interval="15m", period="5d", include_news=True)
             if r:
                 lines.append(
                     f"\n• {item['name']} ({r['price']})\n"
                     f"  รับ: {r['support']} ({r['sup_touches']}x) | ต้าน: {r['resistance']} ({r['res_touches']}x)\n"
-                    f"  สถานะ: {r['status']}"
+                    f"  สถานะ: {r['status']}\n"
+                    f"  ข่าว: {r['news']}"
                 )
         msg = "\n".join(lines) if len(lines) > 1 else "❌ ไม่สามารถดึงข้อมูลแนวรับ-แนวต้านได้ในขณะนี้"
-        line_bot_api.push_message(target_uid, TextSendMessage(text=msg))
-    except Exception as e:
+        line_bot_api.push_message(target_uid, TextSendMessage(text=msg[:4900]))
+    except Exception:
         try:
-            line_bot_api.push_message(target_uid, TextSendMessage(text=f"❌ เกิดข้อผิดพลาดตอนสแกนแนวรับ-แนวต้าน: {e}"))
+            line_bot_api.push_message(target_uid, TextSendMessage(text="❌ เกิดข้อผิดพลาดตอนสแกนแนวรับ-แนวต้าน กรุณาลองใหม่"))
+        except Exception:
+            pass
+
+def run_news_async(target_uid):
+    try:
+        lines = ["📰 AXION AI NEWS SENTIMENT"]
+        for item in UNIVERSAL_WATCHLIST:
+            sentiment = fetch_asset_news_sentiment(item["symbol"], item["name"])
+            lines.append(f"\n• {item['name']}\n  {sentiment}")
+        line_bot_api.push_message(target_uid, TextSendMessage(text="\n".join(lines)[:4900]))
+    except Exception:
+        try:
+            line_bot_api.push_message(target_uid, TextSendMessage(text="❌ ดึงข่าวไม่สำเร็จ กรุณาลองใหม่"))
         except Exception:
             pass
 
@@ -602,22 +742,45 @@ if handler:
         text_lower = event.message.text.strip().lower()
         user_id = getattr(event.source, "user_id", "")
 
-        # คำสั่ง /ping
         if text_lower == "/ping":
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text="pong 🏓"))
             return
 
-        # คำสั่ง /version
         if text_lower == "/version":
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"Axion Quant Core เวอร์ชันปัจจุบันคือ: {MODEL_VERSION}"))
+            latest = VERSION_HISTORY[0]
+            msg = (
+                f"📌 Axion Quant Core: {MODEL_VERSION}\n"
+                f"📅 อัปเดต: {latest['date']}\n"
+                f"➕ เพิ่ม: {latest['added']}\n"
+                f"🔄 แก้ไข: {latest['changed']}\n"
+                f"➖ เอาออก: {latest['removed']}\n"
+                f"(พิมพ์ /changelog เพื่อดูประวัติทุกเวอร์ชัน)"
+            )
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg))
             return
 
-        # คำสั่ง myid
+        if text_lower == "/changelog":
+            lines = ["📜 ประวัติการอัปเดต AXION QUANT CORE"]
+            for v in VERSION_HISTORY[:5]:
+                lines.append(
+                    f"\n🔹 v{v['version']} ({v['date']})\n"
+                    f"• เพิ่ม: {v['added']}\n"
+                    f"• แก้ไข: {v['changed']}\n"
+                    f"• เอาออก: {v['removed']}"
+                )
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)[:4900]))
+            return
+
         if text_lower == "myid":
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"LINE_USER_ID ของคุณคือ:\n{user_id}"))
             return
 
-        # คำสั่ง /summary
+        if text_lower == "/news":
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="📰 กำลังดึงข่าวและให้ AI วิเคราะห์ทิศทาง รอสักครู่ครับ..."))
+            if user_id:
+                threading.Thread(target=run_news_async, args=(user_id,), daemon=True).start()
+            return
+
         if text_lower == "/summary":
             lines = ["📊 AXION V5.0 MARKET SUMMARY"]
             for item in UNIVERSAL_WATCHLIST:
@@ -628,21 +791,17 @@ if handler:
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)))
             return
 
-        # คำสั่ง /scan_support (ทำงานแบบ Async ป้องกัน Timeout)
         if text_lower == "/scan_support":
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⏳ กำลังสแกนแนวรับ-แนวต้าน รอสักครู่ครับ..."))
-            target_uid = user_id or LINE_USER_ID
-            if target_uid:
-                threading.Thread(target=run_scan_support_async, args=(target_uid,), daemon=True).start()
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⏳ กำลังสแกนแนวรับ-แนวต้านและข่าวล่าสุด รอสักครู่ครับ..."))
+            if user_id:
+                threading.Thread(target=run_scan_support_async, args=(user_id,), daemon=True).start()
             return
 
-        # คำสั่ง /list
         if text_lower == "/list":
             list_txt = "📋 WATCHLIST รายการสินทรัพย์:\n" + "\n".join([f"• {i['name']} ({i['symbol']})" for i in UNIVERSAL_WATCHLIST])
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text=list_txt))
             return
 
-        # คำสั่ง /scan
         if text_lower == "/scan":
             lines = ["📊 AXION V5.0 UNIVERSAL SCAN (M15)"]
             for item in UNIVERSAL_WATCHLIST:
@@ -657,7 +816,6 @@ if handler:
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)))
             return
 
-        # คำสั่งเจาะลึกสินทรัพย์
         for item in UNIVERSAL_WATCHLIST:
             if text_lower == item["cmd"]:
                 r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item["min_score"])
@@ -685,82 +843,70 @@ if handler:
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply_txt))
                 return
 
-        # คำสั่ง /upgrade (เฉพาะ Owner)
         if text_lower.startswith("/upgrade"):
-            if LINE_USER_ID and user_id != LINE_USER_ID:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ คุณไม่มีสิทธิ์ใช้งานคำสั่งนี้ (เฉพาะเจ้าของระบบเท่านั้น)"))
+            if not is_authorized_owner(user_id):
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ปฏิเสธการเข้าถึง (เฉพาะเจ้าของระบบเท่านั้น)"))
                 return
-            
             detail = event.message.text[8:].strip()
             if not detail:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⚠️ กรุณาระบุรายละเอียดการอัปเกรด เช่น /upgrade เพิ่มฟังก์ชัน..."))
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⚠️ กรุณาระบุรายละเอียด เช่น /upgrade เพิ่มฟังก์ชัน..."))
                 return
-
             if not GITHUB_TOKEN:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ระบบยังไม่ได้ตั้งค่า GITHUB_TOKEN ใน Render"))
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ยังไม่ได้ตั้งค่าสิทธิ์ GitHub บนเซิร์ฟเวอร์"))
                 return
-
             headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
             payload = {"title": f"[UPGRADE] {detail[:60]}", "body": detail}
             try:
                 r = requests.post("https://api.github.com/repos/totsaphol35/AI-bot/issues", json=payload, headers=headers, timeout=15)
                 if r.status_code in (200, 201):
                     issue_num = r.json().get("number")
-                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"✅ รับคำสั่งอัปเกรดแล้ว (Issue #{issue_num}) AI กำลังเขียนโค้ด รอรับแจ้งเตือนใน 1 นาทีครับ"))
+                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"✅ รับคำสั่งอัปเกรดแล้ว (Issue #{issue_num}) รอรับแจ้งเตือนใน 1-2 นาทีครับ"))
                 else:
-                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"❌ เกิดข้อผิดพลาดในการสร้าง Issue (Status {r.status_code}):\n{r.text}"))
-            except Exception as e:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"❌ Error connecting to GitHub API: {e}"))
+                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"❌ สร้าง Issue ไม่สำเร็จ (Status {r.status_code})"))
+            except Exception:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ไม่สามารถเชื่อมต่อ GitHub ได้ในขณะนี้"))
             return
 
-        # คำสั่ง /merge (เฉพาะ Owner)
         if text_lower.startswith("/merge"):
-            if LINE_USER_ID and user_id != LINE_USER_ID:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ คุณไม่มีสิทธิ์ใช้งานคำสั่งนี้ (เฉพาะเจ้าของระบบเท่านั้น)"))
+            if not is_authorized_owner(user_id):
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ปฏิเสธการเข้าถึง (เฉพาะเจ้าของระบบเท่านั้น)"))
                 return
-
             parts = event.message.text.strip().split()
             if len(parts) < 2 or not parts[1].isdigit():
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⚠️ รูปแบบคำสั่งไม่ถูกต้อง กรุณาใช้ เช่น /merge 11"))
                 return
-
             pr_number = parts[1]
             if not GITHUB_TOKEN:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ระบบยังไม่ได้ตั้งค่า GITHUB_TOKEN ใน Render"))
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ยังไม่ได้ตั้งค่าสิทธิ์ GitHub บนเซิร์ฟเวอร์"))
                 return
-
             headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
             payload = {"merge_method": "merge"}
             try:
                 r = requests.put(f"https://api.github.com/repos/totsaphol35/AI-bot/pulls/{pr_number}/merge", json=payload, headers=headers, timeout=15)
                 if r.status_code == 200:
-                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"🚀 อนุมัติและ Merge PR #{pr_number} เรียบร้อยแล้ว Render กำลังอัปเดตบอทใน 1-2 นาทีครับ"))
+                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"🚀 อนุมัติและ Merge PR #{pr_number} เรียบร้อยแล้ว Render กำลังอัปเดตใน 1-2 นาทีครับ"))
                 else:
-                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"❌ เกิดข้อผิดพลาดในการ Merge PR #{pr_number} (Status {r.status_code}):\n{r.text}"))
-            except Exception as e:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"❌ Error connecting to GitHub API: {e}"))
+                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"❌ Merge PR #{pr_number} ไม่สำเร็จ (Status {r.status_code})"))
+            except Exception:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ไม่สามารถเชื่อมต่อ GitHub ได้ในขณะนี้"))
             return
 
         if text_lower in ["/help", "help", "คำสั่ง"]:
             help_txt = (
-                "🤖 AXION QUANT CORE V1.7 UNIVERSAL\n"
-                "• /ping — ทดสอบการตอบสนอง\n"
-                "• /version — เช็กเวอร์ชันปัจจุบัน\n"
-                "• myid — ดู LINE_USER_ID ของคุณ\n"
+                f"🤖 AXION QUANT CORE ({MODEL_VERSION})\n"
+                "• /version — เช็กเวอร์ชันปัจจุบันและสิ่งที่แก้ล่าสุด\n"
+                "• /changelog — ดูประวัติการแก้ไขทุกเวอร์ชัน\n"
+                "• /news — สรุปทิศทางข่าว AI ทุกตัว\n"
+                "• /scan_support — สแกนแนวรับ-แนวต้าน + Breakout\n"
                 "• /summary — สรุปตลาดภาพรวม\n"
-                "• /scan_support — สแกนแนวรับแนวต้าน\n"
                 "• /list — ดูรายชื่อสินทรัพย์\n"
                 "• /scan — เช็กคะแนนทุกตัวพร้อมกัน\n"
-                "• /gold — เช็กทองคำ (XAUUSD)\n"
-                "• /btc — เช็กบิทคอยน์ (BTCUSD)\n"
-                "• /eur — เช็ก EUR/USD\n"
-                "• /jpy — เช็ก USD/JPY\n"
+                "• /gold, /btc, /eur, /jpy — เช็กเจาะลึกรายตัว\n"
                 "• /upgrade <รายละเอียด> — สั่ง AI อัปเกรดระบบ\n"
                 "• /merge <เลข_PR> — อนุมัติ Merge PR"
             )
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text=help_txt))
 
-# เริ่ม Background Thread สำหรับสแกนอัตโนมัติ
 scanner_thread = threading.Thread(target=background_scanner_loop, daemon=True)
 scanner_thread.start()
 
