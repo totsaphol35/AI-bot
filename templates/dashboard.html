@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Axion Quant Core — Web Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+  <!-- หน้าจอล็อกอินด้วย Passcode -->
+  <div id="loginBox" class="flex items-center justify-center min-h-screen p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-xl">
+      <h1 class="text-xl font-bold text-emerald-400 mb-1">AXION QUANT CORE</h1>
+      <p class="text-xs text-slate-400 mb-4">กรุณาใส่รหัสผ่านผู้ดูแลระบบเพื่อเข้าใช้งาน</p>
+      <input id="passcodeInput" type="password" placeholder="Admin Passcode"
+        class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:border-emerald-500" />
+      <button onclick="login()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 rounded-lg text-sm">
+        เข้าสู่ระบบ Dashboard
+      </button>
+      <p id="loginErr" class="text-xs text-rose-400 mt-2 hidden">รหัสผ่านไม่ถูกต้อง</p>
+    </div>
+  </div>
+
+  <!-- หน้าหลัก Dashboard -->
+  <div id="mainApp" class="hidden max-w-6xl mx-auto p-4 space-y-6">
+    <!-- Header -->
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+      <div>
+        <h1 class="text-2xl font-bold text-emerald-400">AXION QUANT DASHBOARD</h1>
+        <p class="text-xs text-slate-400">Version: <span id="sysVersion" class="text-slate-200">-</span> | เชื่อมต่อ GitHub + Render + LINE OA</p>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="loadData()" class="bg-sky-600 hover:bg-sky-500 px-4 py-2 rounded-lg text-xs font-semibold">
+          🔄 สแกนทันที (Force Scan)
+        </button>
+        <button onclick="logout()" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs">
+          ออกจากระบบ
+        </button>
+      </div>
+    </div>
+
+    <!-- โซน 1: One-Command Upgrade & Merge -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+      <h2 class="text-sm font-bold text-amber-400">⚡ One-Command Upgrade (สั่งแก้โค้ด / เพิ่มฟีเจอร์ด้วยคำสั่งเดียว)</h2>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="upgradeInput" type="text" placeholder="พิมพ์สิ่งที่ต้องการอัปเกรด เช่น เพิ่มหุ้น AAPL และ TSLA ใน Watchlist..."
+          class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-400" />
+        <button onclick="sendUpgrade()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">
+          ส่งคำสั่งอัปเกรด
+        </button>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-800">
+        <input id="mergeInput" type="number" placeholder="เลข PR ที่ต้องการอนุมัติ (เช่น 12)"
+          class="w-full sm:w-64 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-400" />
+        <button onclick="sendMerge()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-lg text-sm">
+          ✅ อนุมัติและ Merge PR
+        </button>
+      </div>
+      <p id="cmdResult" class="text-xs text-slate-300"></p>
+    </div>
+
+    <!-- โซน 2: Live S/R Radar -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <h2 class="text-sm font-bold text-sky-400 mb-3">📡 Live Support / Resistance Radar (M15)</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-2 pr-3">สินทรัพย์</th>
+              <th class="py-2 pr-3">ราคาล่าสุด</th>
+              <th class="py-2 pr-3">แนวรับ (ชน)</th>
+              <th class="py-2 pr-3">แนวต้าน (ชน)</th>
+              <th class="py-2">สถานะปัจจุบัน</th>
+            </tr>
+          </thead>
+          <tbody id="radarBody" class="divide-y divide-slate-800/60">
+            <tr><td colspan="5" class="py-4 text-center text-slate-500">กำลังโหลดข้อมูล...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- โซน 3: Touch History Log -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <h2 class="text-sm font-bold text-purple-400 mb-3">📝 บันทึกประวัติการชนแนวรับ-แนวต้าน (Touch History Log)</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-2 pr-3">วัน-เวลา</th>
+              <th class="py-2 pr-3">สินทรัพย์</th>
+              <th class="py-2 pr-3">ประเภทแนว</th>
+              <th class="py-2 pr-3">ระดับราคาแนว</th>
+              <th class="py-2 pr-3">ราคาตอนชน</th>
+              <th class="py-2">จำนวนครั้ง</th>
+            </tr>
+          </thead>
+          <tbody id="logBody" class="divide-y divide-slate-800/60">
+            <tr><td colspan="6" class="py-4 text-center text-slate-500">ยังไม่มีประวัติการชนแนว</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let savedPass = sessionStorage.getItem("axion_pass") || "";
+    if (savedPass) verifyAndShow(savedPass);
+
+    async function login() {
+      const pass = document.getElementById("passcodeInput").value.trim();
+      await verifyAndShow(pass);
+    }
+
+    async function verifyAndShow(pass) {
+      const res = await fetch("/api/sr-radar", { headers: { "X-Passcode": pass } });
+      if (res.status === 401) {
+        document.getElementById("loginErr").classList.remove("hidden");
+        sessionStorage.removeItem("axion_pass");
+        return;
+      }
+      savedPass = pass;
+      sessionStorage.setItem("axion_pass", pass);
+      document.getElementById("loginBox").classList.add("hidden");
+      document.getElementById("mainApp").classList.remove("hidden");
+      loadData();
+    }
+
+    function logout() {
+      sessionStorage.removeItem("axion_pass");
+      location.reload();
+    }
+
+    async function loadData() {
+      document.getElementById("radarBody").innerHTML = '<tr><td colspan="5" class="py-4 text-center text
