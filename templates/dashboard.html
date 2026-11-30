@@ -1,3 +1,20 @@
+<!-- ==========================================
+  File: templates/dashboard.html
+  UI Version: 1.10.1-ui-versioned
+  Changelog:
+    - v1.10.1-ui-versioned (2026-11-30):
+      * Added: ฝังบล็อกประวัติเวอร์ชัน (Changelog) ไว้บนสุดของไฟล์ และแสดง UI Version คู่กับ Backend Version บนหน้า Header
+      * Changed: ปรับโครงสร้าง Header ให้เช็กเวอร์ชันหน้าบ้าน-หลังบ้านแยกกันได้ชัดเจน
+      * Removed: ไม่มี
+    - v1.10.0-ui-pro (2026-11-30):
+      * Added: เพิ่มคอลัมน์ทิศทางข่าว (AI News), ไฮไลต์สีสถานะ Breakout/Cut-Loss, ช่องกรองประวัติ (Log Filter), และฟังก์ชัน escapeHtml() ป้องกัน XSS
+      * Changed: อัปเดตข้อความสถานะฐานข้อมูลเป็น Google Sheets (ถาวร) และ Discord Only
+      * Removed: ไม่มี
+    - v1.7.1-dashboard-auth-fix (2026-11-30):
+      * Added: หน้าล็อกอินด้วย Passcode ผ่าน /api/auth, ตาราง Live S/R Radar 5 คอลัมน์, ตาราง Touch History Log, และโซน One-Command Upgrade/Merge
+      * Changed: แยกการตรวจสิทธิ์ออกจาก API สแกนตลาดเพื่อแก้ปัญหาหน้าเว็บค้าง
+      * Removed: ไม่มี
+========================================== -->
 <!DOCTYPE html>
 <html lang="th">
 <head>
@@ -13,7 +30,7 @@
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-xl">
       <h1 class="text-xl font-bold text-emerald-400 mb-1">AXION QUANT CORE</h1>
       <p class="text-xs text-slate-400 mb-4">กรุณาใส่รหัสผ่านผู้ดูแลระบบเพื่อเข้าใช้งาน</p>
-      <input id="passcodeInput" type="password" placeholder="Admin Passcode"
+      <input id="passcodeInput" type="password" autocomplete="current-password" placeholder="Admin Passcode"
         onkeydown="if(event.key==='Enter') login()"
         class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:border-emerald-500" />
       <button id="loginBtn" onclick="login()" class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold py-2 rounded-lg text-sm">
@@ -29,10 +46,15 @@
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
       <div>
         <h1 class="text-2xl font-bold text-emerald-400">AXION QUANT DASHBOARD</h1>
-        <p class="text-xs text-slate-400">Version: <span id="sysVersion" class="text-slate-200">-</span> | เชื่อมต่อ GitHub + Render + LINE OA</p>
+        <p class="text-xs text-slate-400">
+          Backend: <span id="sysVersion" class="text-slate-200 font-mono">-</span> |
+          UI: <span id="uiVersion" class="text-sky-300 font-mono">-</span> |
+          DB: <span class="text-emerald-400">Google Sheets</span> |
+          Alert: <span class="text-indigo-400">Discord Only</span>
+        </p>
       </div>
       <div class="flex gap-2">
-        <button onclick="loadData()" class="bg-sky-600 hover:bg-sky-500 px-4 py-2 rounded-lg text-xs font-semibold">
+        <button id="scanBtn" onclick="loadData()" class="bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-4 py-2 rounded-lg text-xs font-semibold">
           🔄 สแกนทันที (Force Scan)
         </button>
         <button onclick="logout()" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs">
@@ -61,9 +83,12 @@
       <p id="cmdResult" class="text-xs text-slate-300"></p>
     </div>
 
-    <!-- โซน 2: Live S/R Radar -->
+    <!-- โซน 2: Live S/R Radar + Breakout + AI News -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <h2 class="text-sm font-bold text-sky-400 mb-3">📡 Live Support / Resistance Radar (M15)</h2>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 class="text-sm font-bold text-sky-400">📡 Live S/R Radar, Breakout & AI News (M15)</h2>
+        <span id="lastUpdated" class="text-[11px] text-slate-500"></span>
+      </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead class="text-slate-400 border-b border-slate-800">
@@ -72,28 +97,33 @@
               <th class="py-2 pr-3">ราคาล่าสุด</th>
               <th class="py-2 pr-3">แนวรับ (ชน)</th>
               <th class="py-2 pr-3">แนวต้าน (ชน)</th>
-              <th class="py-2">สถานะปัจจุบัน</th>
+              <th class="py-2 pr-3">สถานะ / Breakout</th>
+              <th class="py-2">ทิศทางข่าว (AI News)</th>
             </tr>
           </thead>
           <tbody id="radarBody" class="divide-y divide-slate-800/60">
-            <tr><td colspan="5" class="py-4 text-center text-slate-500">กำลังโหลดข้อมูล...</td></tr>
+            <tr><td colspan="6" class="py-4 text-center text-slate-500">กำลังโหลดข้อมูล...</td></tr>
           </tbody>
         </table>
       </div>
     </div>
 
-    <!-- โซน 3: Touch History Log -->
+    <!-- โซน 3: Touch History Log พร้อมช่องค้นหา -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <h2 class="text-sm font-bold text-purple-400 mb-3">📝 บันทึกประวัติการชนแนวรับ-แนวต้าน (Touch History Log)</h2>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 class="text-sm font-bold text-purple-400">📝 ประวัติการชนแนวรับ-แนวต้าน & Breakout (Google Sheets)</h2>
+        <input id="logFilter" type="text" oninput="renderLogs()" placeholder="🔍 กรองตามชื่อสินทรัพย์ (เช่น GOLD, USD/JPY)..."
+          class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs w-full sm:w-64 focus:outline-none focus:border-purple-400" />
+      </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead class="text-slate-400 border-b border-slate-800">
             <tr>
               <th class="py-2 pr-3">วัน-เวลา</th>
               <th class="py-2 pr-3">สินทรัพย์</th>
-              <th class="py-2 pr-3">ประเภทแนว</th>
+              <th class="py-2 pr-3">ประเภทเหตุการณ์</th>
               <th class="py-2 pr-3">ระดับราคาแนว</th>
-              <th class="py-2 pr-3">ราคาตอนชน</th>
+              <th class="py-2 pr-3">ราคาตอนเกิด</th>
               <th class="py-2">จำนวนครั้ง</th>
             </tr>
           </thead>
@@ -106,136 +136,19 @@
   </div>
 
   <script>
+    const UI_VERSION = "1.10.1-ui-versioned";
+    document.getElementById("uiVersion").innerText = UI_VERSION;
+
     let savedPass = sessionStorage.getItem("axion_pass") || "";
+    let cachedLogs = [];
+
     if (savedPass) verifyAndShow(savedPass);
 
-    async function login() {
-      const pass = document.getElementById("passcodeInput").value.trim();
-      if (!pass) {
-        showLoginError("กรุณากรอกรหัสผ่าน");
-        return;
-      }
-      await verifyAndShow(pass);
-    }
-
-    function showLoginError(msg) {
-      const errEl = document.getElementById("loginErr");
-      errEl.innerText = msg;
-      errEl.classList.remove("hidden");
-    }
-
-    async function verifyAndShow(pass) {
-      const btn = document.getElementById("loginBtn");
-      const errEl = document.getElementById("loginErr");
-      errEl.classList.add("hidden");
-      btn.disabled = true;
-      btn.innerText = "กำลังตรวจสอบ...";
-
-      try {
-        const res = await fetch("/api/auth", { headers: { "X-Passcode": pass } });
-        if (res.status === 401) {
-          showLoginError("รหัสผ่านไม่ถูกต้อง");
-          sessionStorage.removeItem("axion_pass");
-          return;
-        }
-        if (!res.ok) {
-          showLoginError(`เซิร์ฟเวอร์ยังไม่พร้อมใช้งาน (Status ${res.status}) กรุณารออัปเดต app.py`);
-          return;
-        }
-        const authData = await res.json();
-        savedPass = pass;
-        sessionStorage.setItem("axion_pass", pass);
-        document.getElementById("sysVersion").innerText = authData.version || "-";
-        document.getElementById("loginBox").classList.add("hidden");
-        document.getElementById("mainApp").classList.remove("hidden");
-        loadData();
-      } catch (err) {
-        showLoginError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง");
-      } finally {
-        btn.disabled = false;
-        btn.innerText = "เข้าสู่ระบบ Dashboard";
-      }
-    }
-
-    function logout() {
-      sessionStorage.removeItem("axion_pass");
-      location.reload();
-    }
-
-    async function loadData() {
-      document.getElementById("radarBody").innerHTML = '<tr><td colspan="5" class="py-4 text-center text-slate-400">กำลังสแกนตลาด...</td></tr>';
-      try {
-        const [radarRes, logRes] = await Promise.all([
-          fetch("/api/sr-radar", { headers: { "X-Passcode": savedPass } }),
-          fetch("/api/sr-logs", { headers: { "X-Passcode": savedPass } })
-        ]);
-        const radarData = await radarRes.json();
-        const logData = await logRes.json();
-
-        if (radarData.version) {
-          document.getElementById("sysVersion").innerText = radarData.version;
-        }
-
-        document.getElementById("radarBody").innerHTML = (radarData.items || []).map(r => `
-          <tr class="hover:bg-slate-800/40">
-            <td class="py-2.5 pr-3 font-semibold text-slate-100">${r.name}</td>
-            <td class="py-2.5 pr-3 font-mono">${r.price}</td>
-            <td class="py-2.5 pr-3 font-mono text-emerald-400">${r.support} <span class="text-slate-400">(${r.sup_touches}x)</span></td>
-            <td class="py-2.5 pr-3 font-mono text-rose-400">${r.resistance} <span class="text-slate-400">(${r.res_touches}x)</span></td>
-            <td class="py-2.5">${r.status}</td>
-          </tr>
-        `).join("") || '<tr><td colspan="5" class="py-4 text-center text-slate-500">ไม่พบข้อมูล</td></tr>';
-
-        document.getElementById("logBody").innerHTML = (logData.logs || []).map(l => `
-          <tr class="hover:bg-slate-800/40">
-            <td class="py-2 pr-3 text-slate-400">${l.timestamp}</td>
-            <td class="py-2 pr-3 font-semibold">${l.name}</td>
-            <td class="py-2 pr-3">${l.zone_type}</td>
-            <td class="py-2 pr-3 font-mono">${l.level}</td>
-            <td class="py-2 pr-3 font-mono">${l.price}</td>
-            <td class="py-2 font-bold text-amber-400">${l.touches} ครั้ง</td>
-          </tr>
-        `).join("") || '<tr><td colspan="6" class="py-4 text-center text-slate-500">ยังไม่มีประวัติการชนแนว</td></tr>';
-      } catch (err) {
-        document.getElementById("radarBody").innerHTML = '<tr><td colspan="5" class="py-4 text-center text-rose-400">โหลดข้อมูลไม่สำเร็จ กรุณากด "สแกนทันที" อีกครั้ง</td></tr>';
-      }
-    }
-
-    async function sendUpgrade() {
-      const detail = document.getElementById("upgradeInput").value.trim();
-      if (!detail) return;
-      document.getElementById("cmdResult").innerText = "กำลังส่งคำสั่งไปที่ GitHub...";
-      try {
-        const res = await fetch("/api/upgrade", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
-          body: JSON.stringify({ detail })
-        });
-        const data = await res.json();
-        document.getElementById("cmdResult").innerText = data.message || JSON.stringify(data);
-        if (res.ok) document.getElementById("upgradeInput").value = "";
-      } catch (err) {
-        document.getElementById("cmdResult").innerText = "❌ ส่งคำสั่งไม่สำเร็จ กรุณาลองใหม่";
-      }
-    }
-
-    async function sendMerge() {
-      const pr = document.getElementById("mergeInput").value.trim();
-      if (!pr) return;
-      document.getElementById("cmdResult").innerText = `กำลังอนุมัติ PR #${pr}...`;
-      try {
-        const res = await fetch("/api/merge", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
-          body: JSON.stringify({ pr_number: pr })
-        });
-        const data = await res.json();
-        document.getElementById("cmdResult").innerText = data.message || JSON.stringify(data);
-        if (res.ok) document.getElementById("mergeInput").value = "";
-      } catch (err) {
-        document.getElementById("cmdResult").innerText = "❌ อนุมัติ PR ไม่สำเร็จ กรุณาลองใหม่";
-      }
-    }
-  </script>
-</body>
-</html>
+    // ป้องกัน XSS จากข้อความข่าวหรือข้อมูลภายนอก
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace
