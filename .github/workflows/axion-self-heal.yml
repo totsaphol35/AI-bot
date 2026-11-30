@@ -1,0 +1,90 @@
+# ==========================================
+# Version: 1.0.0-watchdog-discord-only
+# Date: 2026-11-30
+# Added:
+#   - ระบบ Watchdog เช็กสุขภาพเซิร์ฟเวอร์ Render อัตโนมัติทุก 30 นาที
+#   - ยิงแจ้งเตือนเข้า Discord ทันทีเมื่อเว็บล่มหรือค้าง Timeout (ไม่รบกวนโควตา LINE ฟรี)
+#   - เปิด Issue [UPGRADE] [AUTO-HEAL] อัตโนมัติเพื่อให้ AI หลังบ้านซ่อมตัวเอง (พร้อมระบบกันเปิดซ้ำ)
+# Changed: สร้างใหม่แยกจาก axion-ai-upgrade.yml เพื่อไม่ให้กระทบการทำงานเดิม
+# Removed: ไม่มี
+# ==========================================
+
+name: Axion Self-Healing Watchdog (v1.0.0)
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'  # ตรวจสอบสุขภาพเซิร์ฟเวอร์อัตโนมัติทุก 30 นาที
+  workflow_dispatch:        # กดสั่งตรวจสอบเองได้ทันทีจากหน้า GitHub Actions
+
+permissions:
+  issues: write
+
+jobs:
+  health-watchdog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Render Server Health & Auto-Heal
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISCORD_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TARGET_URL: "https://ai-bot-ag5s.onrender.com/"
+        run: |
+          python - << 'EOF'
+          import os, time, requests
+
+          target_url = os.getenv("TARGET_URL")
+          gh_token = os.getenv("GH_TOKEN")
+          discord_url = os.getenv("DISCORD_URL")
+
+          is_healthy = False
+          last_error = ""
+
+          # ยิงเช็ค 2 รอบ (เผื่อ Render Free กำลังตื่นจาก Sleep 50 วินาที)
+          for attempt in range(1, 3):
+              try:
+                  res = requests.get(target_url, timeout=65)
+                  if res.status_code == 200:
+                      print(f"Attempt {attempt}: Server is HEALTHY -> {res.text}")
+                      is_healthy = True
+                      break
+                  else:
+                      last_error = f"HTTP {res.status_code}"
+              except Exception as e:
+                  last_error = type(e).__name__
+              time.sleep(10)
+
+          if is_healthy:
+              exit(0)
+
+          print(f"Server UNHEALTHY: {last_error}")
+
+          # 1. แจ้งเตือนเข้า Discord ทันที (ไม่ใช้ LINE เพื่อประหยัดโควตาและไม่เปิดเผยข้อมูลลับ)
+          if discord_url:
+              msg = (
+                  f"🚨 **[AXION SELF-HEAL WATCHDOG v1.0.0]**\n"
+                  f"• ตรวจพบเซิร์ฟเวอร์ Render ไม่ตอบสนอง / ล่ม\n"
+                  f"• สาเหตุ: `{last_error}`\n"
+                  f"• การดำเนินการ: กำลังส่งเรื่องให้ระบบ AI หลังบ้านตรวจสอบและซ่อมแซมอัตโนมัติ"
+              )
+              requests.post(discord_url, json={"content": msg[:1900]}, timeout=10)
+
+          # 2. เช็คว่ามี Issue ซ่อมแซมที่เปิดค้างไว้อยู่แล้วหรือไม่ (กันเปิดซ้ำรัวๆ)
+          headers = {"Authorization": f"Bearer {gh_token}", "Accept": "application/vnd.github+json"}
+          issues_url = "https://api.github.com/repos/totsaphol35/AI-bot/issues?state=open"
+          open_issues = requests.get(issues_url, headers=headers, timeout=15).json()
+          already_open = any("[AUTO-HEAL]" in (i.get("title") or "") for i in open_issues if isinstance(i, dict))
+
+          if not already_open:
+              payload = {
+                  "title": "[UPGRADE] [AUTO-HEAL] ซ่อมแซมระบบ Render Timeout / ไม่ตอบสนอง",
+                  "body": (
+                      f"ระบบ Watchdog ตรวจพบว่าเซิร์ฟเวอร์ไม่ตอบสนอง ({last_error})\n"
+                      f"กรุณาตรวจสอบไฟล์ app.py โดยเฉพาะส่วนการบูตเซิร์ฟเวอร์, background_scanner_loop, "
+                      f"และการจัดการ Error/Timeout เพื่อให้เซิร์ฟเวอร์บูตผ่าน Render Health Check ภายใน 10 วินาที โดยห้ามลบคำสั่งเดิม"
+                  )
+              }
+              r = requests.post("https://api.github.com/repos/totsaphol35/AI-bot/issues", json=payload, headers=headers, timeout=15)
+              print("Auto-Heal Issue created:", r.status_code)
+          else:
+              print("Auto-Heal Issue already open. Skipping duplicate.")
+          EOF
