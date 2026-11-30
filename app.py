@@ -17,9 +17,16 @@ from linebot.models import MessageEvent, TextMessage, TextSendMessage
 # ==========================================
 # 0. ประวัติเวอร์ชัน (Version & Changelog)
 # ==========================================
-MODEL_VERSION = "1.10.0-gsheets-persistent-log"
+MODEL_VERSION = "1.10.1-security-hardening"
 
 VERSION_HISTORY = [
+    {
+        "version": "1.10.1-security-hardening",
+        "date": "2026-11-30",
+        "added": "เพิ่มการตรวจ Passcode (check_passcode) บน Route /trigger-scan เพื่อป้องกันคนนอกยิงสแกนสแปมระบบ",
+        "changed": "ยกระดับความปลอดภัย API ให้ทุก Endpoint ที่สั่งงานระบบต้องยืนยันตัวตนทั้งหมด (ยกเว้น / health check และ /callback ที่มี LINE Signature)",
+        "removed": "เอาการเปิดเข้าถึง /trigger-scan แบบสาธารณะออก"
+    },
     {
         "version": "1.10.0-gsheets-persistent-log",
         "date": "2026-11-30",
@@ -727,6 +734,8 @@ def api_merge():
 
 @app.route("/trigger-scan", methods=["GET"])
 def manual_trigger_scan():
+    if not check_passcode():
+        return jsonify({"error": "Unauthorized"}), 401
     res = scan_universal_and_notify_all()
     return {"status": "ok", "version": MODEL_VERSION, "signals_found": len(res)}, 200
 
