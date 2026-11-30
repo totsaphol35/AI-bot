@@ -17,9 +17,16 @@ from linebot.models import MessageEvent, TextMessage, TextSendMessage
 # ==========================================
 # 0. ประวัติเวอร์ชัน (Version & Changelog)
 # ==========================================
-MODEL_VERSION = "1.9.0-discord-only-alerts-secure"
+MODEL_VERSION = "1.10.0-gsheets-persistent-log"
 
 VERSION_HISTORY = [
+    {
+        "version": "1.10.0-gsheets-persistent-log",
+        "date": "2026-11-30",
+        "added": "เชื่อมต่อฐานข้อมูลถาวร Google Sheets (ผ่าน GSHEET_WEBHOOK_URL + GSHEET_SECRET_KEY) ไม่ให้ Log หายตอน Render รีสตาร์ท",
+        "changed": "อัปเกรด load_touch_logs/save_touch_log ให้ซิงค์กับ Google Sheets (มี Local Fallback) และคง time.sleep(45) กัน Render Boot Timeout",
+        "removed": "ไม่มี"
+    },
     {
         "version": "1.9.0-discord-only-alerts-secure",
         "date": "2026-11-30",
@@ -47,13 +54,6 @@ VERSION_HISTORY = [
         "added": "เพิ่มหน้า Web Dashboard (/dashboard), ระบบสแกน S/R + บันทึก Touch Log (sr_touch_logs.json), คืนคำสั่ง /summary, /scan_support, /list",
         "changed": "รวมระบบสแกน S/R และ Dashboard API เข้าไว้ใน app.py",
         "removed": "ไม่มี"
-    },
-    {
-        "version": "1.5.4-issue-10",
-        "date": "2026-11-28",
-        "added": "ฐานระบบ Axion V5.0 Universal SMC M15 + คำสั่งควบคุมผ่าน LINE (/ping, /version, /upgrade, /merge)",
-        "changed": "เชื่อมต่อ GitHub Auto-Upgrade Workflow",
-        "removed": "ไม่มี"
     }
 ]
 
@@ -70,6 +70,8 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")
 SCAN_INTERVAL_SEC = int(os.getenv("SCAN_INTERVAL_SEC", "900"))
 DASHBOARD_PASSCODE = os.getenv("DASHBOARD_PASSCODE", "axion1234")
+GSHEET_WEBHOOK_URL = os.getenv("GSHEET_WEBHOOK_URL", "")
+GSHEET_SECRET_KEY = os.getenv("GSHEET_SECRET_KEY", "")
 
 line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN) if LINE_CHANNEL_ACCESS_TOKEN else None
 handler = WebhookHandler(LINE_CHANNEL_SECRET) if LINE_CHANNEL_SECRET else None
@@ -143,9 +145,25 @@ def fetch_asset_news_sentiment(symbol, name):
     return summary
 
 # ==========================================
-# 3. ระบบบันทึก Log และสแกนแนวรับ-แนวต้าน + Breakout/Cut-Loss
+# 3. ระบบบันทึก Log ถาวร (Google Sheets + Local Fallback) และสแกน S/R
 # ==========================================
 def load_touch_logs():
+    # 1) ดึงจาก Google Sheets เป็นหลัก (ข้อมูลถาวร)
+    if GSHEET_WEBHOOK_URL and GSHEET_SECRET_KEY:
+        try:
+            res = requests.get(
+                GSHEET_WEBHOOK_URL,
+                params={"secret": GSHEET_SECRET_KEY},
+                timeout=12
+            )
+            if res.ok:
+                data = res.json()
+                if isinstance(data, dict) and "logs" in data:
+                    return data["logs"]
+        except Exception as e:
+            print(f"Google Sheets load error: {e}")
+
+    # 2) Fallback: ดึงจากไฟล์ในเครื่อง
     if not os.path.exists(LOG_FILE):
         return []
     try:
@@ -155,16 +173,42 @@ def load_touch_logs():
         return []
 
 def save_touch_log(entry):
-    logs = load_touch_logs()
-    for item in logs[:20]:
+    # 1) บันทึกลงไฟล์ในเครื่อง (กันซ้ำเร็ว)
+    local_logs = []
+    if os.path.exists(LOG_FILE):
+        try:
+            with open(LOG_FILE, "r", encoding="utf-8") as f:
+                local_logs = json.load(f)
+        except Exception:
+            local_logs = []
+
+    for item in local_logs[:20]:
         if (item.get("symbol") == entry["symbol"] and
             item.get("bar_time") == entry["bar_time"] and
             item.get("zone_type") == entry["zone_type"]):
             return False
-    logs.insert(0, entry)
-    logs = logs[:200]
-    with open(LOG_FILE, "w", encoding="utf-8") as f:
-        json.dump(logs, f, ensure_ascii=False, indent=2)
+
+    local_logs.insert(0, entry)
+    local_logs = local_logs[:200]
+    try:
+        with open(LOG_FILE, "w", encoding="utf-8") as f:
+            json.dump(local_logs, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+    # 2) ส่งไปบันทึกถาวรใน Google Sheets แบบ Async (ไม่ทำให้หน้าเว็บช้า)
+    if GSHEET_WEBHOOK_URL and GSHEET_SECRET_KEY:
+        def _push_gsheet():
+            try:
+                requests.post(
+                    GSHEET_WEBHOOK_URL,
+                    json={"secret": GSHEET_SECRET_KEY, "entry": entry},
+                    timeout=15
+                )
+            except Exception as e:
+                print(f"Google Sheets save error: {e}")
+        threading.Thread(target=_push_gsheet, daemon=True).start()
+
     return True
 
 def scan_support_resistance(symbol, name, interval="15m", period="5d", include_news=True):
@@ -565,7 +609,6 @@ def scan_universal_and_notify_all():
     results = []
     for item in UNIVERSAL_WATCHLIST:
         sym = item["symbol"]
-        # 1) สแกนสัญญาณ SMC M15 -> ส่งเข้า Discord เท่านั้น
         res = analyze_universal_smc_m15(sym, interval="15m", min_score=item["min_score"])
         if res and res.get("signal"):
             sig = res["signal"]
@@ -585,7 +628,6 @@ def scan_universal_and_notify_all():
                 send_discord_alert(discord_msg)
             results.append(res)
 
-        # 2) สแกนแนวรับ-แนวต้าน & Breakout / Cut-Loss -> ส่งเข้า Discord เท่านั้น
         sr = scan_support_resistance(sym, item["name"], interval="15m", period="5d", include_news=True)
         if sr and sr.get("alert"):
             alert_key = f"{sr['bar_time']}_{sr['alert_type']}"
