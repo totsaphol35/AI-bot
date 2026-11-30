@@ -17,9 +17,16 @@ from linebot.models import MessageEvent, TextMessage, TextSendMessage
 # ==========================================
 # 0. ประวัติเวอร์ชัน (Version & Changelog)
 # ==========================================
-MODEL_VERSION = "1.10.1-security-hardening"
+MODEL_VERSION = "1.12.0-watchlist-manager"
 
 VERSION_HISTORY = [
+    {
+        "version": "1.12.0-watchlist-manager",
+        "date": "2026-11-30",
+        "added": "เพิ่มหุ้น RKLB, QQQI, SCHG, JEPQ เข้า Watchlist ถาวร, เพิ่มโปรไฟล์ STOCK/ETF, และเพิ่ม API /api/watchlist (GET/POST/DELETE) สำหรับเพิ่ม-ลบหุ้นจากหน้า Dashboard",
+        "changed": "ปรับการแสดงทศนิยมให้หุ้น/ETF แสดง 2 ตำแหน่งและ Forex แสดง 4 ตำแหน่งอัตโนมัติ",
+        "removed": "ไม่มี"
+    },
     {
         "version": "1.10.1-security-hardening",
         "date": "2026-11-30",
@@ -47,20 +54,6 @@ VERSION_HISTORY = [
         "added": "เพิ่มระบบดึงข่าวรายตัว + AI สรุปทิศทางข่าว (Cache 30 นาที), คำสั่ง /news, และระบบแจ้งเตือน Breakout / Cut-Loss (> 0.5 ATR)",
         "changed": "ปรับการคำนวณแนวรับ-แนวต้านให้แยกแท่งก่อนหน้าเพื่อตรวจจับการทะลุแนวแม่นยำขึ้น",
         "removed": "ไม่มี"
-    },
-    {
-        "version": "1.7.1-dashboard-auth-fix",
-        "date": "2026-11-30",
-        "added": "เพิ่ม Route /api/auth สำหรับตรวจสอบรหัสผ่านหน้า Dashboard ทันทีโดยไม่รอสแกนตลาด",
-        "changed": "เปลี่ยน /scan_support เป็น Async Thread + period='5d' เพื่อแก้ปัญหา Timeout",
-        "removed": "ไม่มี"
-    },
-    {
-        "version": "1.7.0-universal-dashboard-pro",
-        "date": "2026-11-30",
-        "added": "เพิ่มหน้า Web Dashboard (/dashboard), ระบบสแกน S/R + บันทึก Touch Log (sr_touch_logs.json), คืนคำสั่ง /summary, /scan_support, /list",
-        "changed": "รวมระบบสแกน S/R และ Dashboard API เข้าไว้ใน app.py",
-        "removed": "ไม่มี"
     }
 ]
 
@@ -83,12 +76,38 @@ GSHEET_SECRET_KEY = os.getenv("GSHEET_SECRET_KEY", "")
 line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN) if LINE_CHANNEL_ACCESS_TOKEN else None
 handler = WebhookHandler(LINE_CHANNEL_SECRET) if LINE_CHANNEL_SECRET else None
 
-UNIVERSAL_WATCHLIST = [
+DEFAULT_WATCHLIST = [
     {"cmd": "/gold", "symbol": "GC=F",     "name": "GOLD (XAUUSD)", "min_score": 75},
     {"cmd": "/btc",  "symbol": "BTC-USD",  "name": "BITCOIN (BTC)", "min_score": 75},
     {"cmd": "/eur",  "symbol": "EURUSD=X", "name": "EUR/USD",       "min_score": 75},
     {"cmd": "/jpy",  "symbol": "JPY=X",    "name": "USD/JPY",       "min_score": 75},
+    {"cmd": "/rklb", "symbol": "RKLB",     "name": "Rocket Lab (RKLB)", "min_score": 75},
+    {"cmd": "/qqqi", "symbol": "QQQI",     "name": "NEOS Nasdaq-100 (QQQI)", "min_score": 75},
+    {"cmd": "/schg", "symbol": "SCHG",     "name": "Schwab US Large-Cap Growth (SCHG)", "min_score": 75},
+    {"cmd": "/jepq", "symbol": "JEPQ",     "name": "JPMorgan Nasdaq Equity (JEPQ)", "min_score": 75},
 ]
+
+WATCHLIST_FILE = "watchlist_custom.json"
+
+def load_watchlist():
+    if os.path.exists(WATCHLIST_FILE):
+        try:
+            with open(WATCHLIST_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list) and len(data) > 0:
+                    return data
+        except Exception:
+            pass
+    return [dict(item) for item in DEFAULT_WATCHLIST]
+
+def save_watchlist(items):
+    try:
+        with open(WATCHLIST_FILE, "w", encoding="utf-8") as f:
+            json.dump(items, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"Watchlist save error: {e}")
+
+UNIVERSAL_WATCHLIST = load_watchlist()
 
 last_universal_alert = {}
 last_sr_alert = {}
@@ -155,7 +174,6 @@ def fetch_asset_news_sentiment(symbol, name):
 # 3. ระบบบันทึก Log ถาวร (Google Sheets + Local Fallback) และสแกน S/R
 # ==========================================
 def load_touch_logs():
-    # 1) ดึงจาก Google Sheets เป็นหลัก (ข้อมูลถาวร)
     if GSHEET_WEBHOOK_URL and GSHEET_SECRET_KEY:
         try:
             res = requests.get(
@@ -170,7 +188,6 @@ def load_touch_logs():
         except Exception as e:
             print(f"Google Sheets load error: {e}")
 
-    # 2) Fallback: ดึงจากไฟล์ในเครื่อง
     if not os.path.exists(LOG_FILE):
         return []
     try:
@@ -180,7 +197,6 @@ def load_touch_logs():
         return []
 
 def save_touch_log(entry):
-    # 1) บันทึกลงไฟล์ในเครื่อง (กันซ้ำเร็ว)
     local_logs = []
     if os.path.exists(LOG_FILE):
         try:
@@ -203,7 +219,6 @@ def save_touch_log(entry):
     except Exception:
         pass
 
-    # 2) ส่งไปบันทึกถาวรใน Google Sheets แบบ Async (ไม่ทำให้หน้าเว็บช้า)
     if GSHEET_WEBHOOK_URL and GSHEET_SECRET_KEY:
         def _push_gsheet():
             try:
@@ -374,12 +389,14 @@ def calculate_wilder_rsi(series, period=14):
 def get_asset_profile(symbol):
     s = symbol.upper()
     if "BTC" in s or "ETH" in s:
-        return {"name": "CRYPTO", "is_crypto": True, "is_usd_dir": False, "sl_buf": 0.70, "body_lim": 1.90}
+        return {"name": "CRYPTO", "use_dxy": False, "is_usd_dir": False, "sl_buf": 0.70, "body_lim": 1.90}
     if "GC=F" in s or "XAU" in s or "GOLD" in s:
-        return {"name": "GOLD", "is_crypto": False, "is_usd_dir": False, "sl_buf": 0.50, "body_lim": 1.60}
+        return {"name": "GOLD", "use_dxy": True, "is_usd_dir": False, "sl_buf": 0.50, "body_lim": 1.60}
     if s.startswith("JPY") or s.startswith("USD"):
-        return {"name": "FX-DIR", "is_crypto": False, "is_usd_dir": True, "sl_buf": 0.40, "body_lim": 1.60}
-    return {"name": "FX-INV", "is_crypto": False, "is_usd_dir": False, "sl_buf": 0.40, "body_lim": 1.60}
+        return {"name": "FX-DIR", "use_dxy": True, "is_usd_dir": True, "sl_buf": 0.40, "body_lim": 1.60}
+    if "=X" in s:
+        return {"name": "FX-INV", "use_dxy": True, "is_usd_dir": False, "sl_buf": 0.40, "body_lim": 1.60}
+    return {"name": "STOCK/ETF", "use_dxy": False, "is_usd_dir": False, "sl_buf": 0.50, "body_lim": 1.70}
 
 def analyze_universal_smc_m15(symbol="GC=F", interval="15m", min_score=75):
     df = fetch_clean_history(symbol, period="1mo", interval=interval)
@@ -399,8 +416,8 @@ def analyze_universal_smc_m15(symbol="GC=F", interval="15m", min_score=75):
         crt_low = float(df_h1['Low'].iloc[-2])
 
     dxy_support_buy, dxy_support_sell = True, True
-    dxy_status = "ปิดใช้งาน (Crypto)"
-    if not prof["is_crypto"]:
+    dxy_status = f"ปิดใช้งาน ({prof['name']})"
+    if prof["use_dxy"]:
         df_dxy = fetch_clean_history("DX-Y.NYB", period="5d", interval=interval)
         if df_dxy is not None and len(df_dxy) >= 25:
             dxy_c = float(df_dxy['Close'].iloc[-2])
@@ -614,15 +631,15 @@ def send_discord_alert(text_msg):
 
 def scan_universal_and_notify_all():
     results = []
-    for item in UNIVERSAL_WATCHLIST:
+    for item in list(UNIVERSAL_WATCHLIST):
         sym = item["symbol"]
-        res = analyze_universal_smc_m15(sym, interval="15m", min_score=item["min_score"])
+        res = analyze_universal_smc_m15(sym, interval="15m", min_score=item.get("min_score", 75))
         if res and res.get("signal"):
             sig = res["signal"]
             if sig["bar_time"] != last_universal_alert.get(sym):
                 last_universal_alert[sym] = sig["bar_time"]
                 icon = "🟢" if sig["type"] == "BUY" else "🔴"
-                fmt = ",.2f" if sym in ["GC=F", "BTC-USD"] else ",.4f"
+                fmt = ",.4f" if "=X" in sym else ",.2f"
                 news_txt = fetch_asset_news_sentiment(sym, item["name"])
 
                 discord_msg = (
@@ -688,12 +705,42 @@ def api_auth():
         return jsonify({"error": "Unauthorized"}), 401
     return jsonify({"ok": True, "version": MODEL_VERSION, "changelog": VERSION_HISTORY[:5]}), 200
 
+@app.route("/api/watchlist", methods=["GET", "POST", "DELETE"])
+def api_watchlist():
+    if not check_passcode():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    if request.method == "GET":
+        return jsonify({"watchlist": UNIVERSAL_WATCHLIST}), 200
+
+    body = request.json or {}
+    symbol = str(body.get("symbol", "")).strip().upper()
+
+    if request.method == "POST":
+        if not symbol or len(symbol) > 15:
+            return jsonify({"message": "❌ กรุณาระบุชื่อย่อสินทรัพย์ให้ถูกต้อง (เช่น NVDA, PTT.BK)"}), 400
+        if any(w["symbol"].upper() == symbol for w in UNIVERSAL_WATCHLIST):
+            return jsonify({"message": f"⚠️ มี {symbol} อยู่ใน Watchlist แล้ว"}), 400
+        name = str(body.get("name", "")).strip() or symbol
+        cmd = "/" + symbol.lower().replace("=f", "").replace("=x", "").replace("-usd", "").replace(".bk", "")
+        UNIVERSAL_WATCHLIST.append({"cmd": cmd, "symbol": symbol, "name": name, "min_score": 75})
+        save_watchlist(UNIVERSAL_WATCHLIST)
+        return jsonify({"message": f"✅ เพิ่ม {name} ({symbol}) เข้า Watchlist แล้ว", "watchlist": UNIVERSAL_WATCHLIST}), 200
+
+    if request.method == "DELETE":
+        before = len(UNIVERSAL_WATCHLIST)
+        UNIVERSAL_WATCHLIST[:] = [w for w in UNIVERSAL_WATCHLIST if w["symbol"].upper() != symbol]
+        if len(UNIVERSAL_WATCHLIST) == before:
+            return jsonify({"message": f"❌ ไม่พบ {symbol} ใน Watchlist"}), 404
+        save_watchlist(UNIVERSAL_WATCHLIST)
+        return jsonify({"message": f"🗑️ ลบ {symbol} ออกจาก Watchlist แล้ว", "watchlist": UNIVERSAL_WATCHLIST}), 200
+
 @app.route("/api/sr-radar", methods=["GET"])
 def api_sr_radar():
     if not check_passcode():
         return jsonify({"error": "Unauthorized"}), 401
     items = []
-    for w in UNIVERSAL_WATCHLIST:
+    for w in list(UNIVERSAL_WATCHLIST):
         r = scan_support_resistance(w["symbol"], w["name"], interval="15m", period="5d", include_news=True)
         if r:
             items.append(r)
@@ -757,7 +804,7 @@ def callback():
 def run_scan_support_async(target_uid):
     try:
         lines = ["🛡️ AXION S/R & BREAKOUT SCAN (M15)"]
-        for item in UNIVERSAL_WATCHLIST:
+        for item in list(UNIVERSAL_WATCHLIST):
             r = scan_support_resistance(item["symbol"], item["name"], interval="15m", period="5d", include_news=True)
             if r:
                 lines.append(
@@ -777,7 +824,7 @@ def run_scan_support_async(target_uid):
 def run_news_async(target_uid):
     try:
         lines = ["📰 AXION AI NEWS SENTIMENT"]
-        for item in UNIVERSAL_WATCHLIST:
+        for item in list(UNIVERSAL_WATCHLIST):
             sentiment = fetch_asset_news_sentiment(item["symbol"], item["name"])
             lines.append(f"\n• {item['name']}\n  {sentiment}")
         line_bot_api.push_message(target_uid, TextSendMessage(text="\n".join(lines)[:4900]))
@@ -834,10 +881,10 @@ if handler:
 
         if text_lower == "/summary":
             lines = ["📊 AXION V5.0 MARKET SUMMARY"]
-            for item in UNIVERSAL_WATCHLIST:
-                r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item["min_score"])
+            for item in list(UNIVERSAL_WATCHLIST):
+                r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item.get("min_score", 75))
                 if r:
-                    fmt = ",.2f" if item["symbol"] in ["GC=F", "BTC-USD"] else ",.4f"
+                    fmt = ",.4f" if "=X" in item["symbol"] else ",.2f"
                     lines.append(f"• {item['name']}: {r['price']:{fmt}} | Trend: {r['trend']}")
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)))
             return
@@ -849,29 +896,29 @@ if handler:
             return
 
         if text_lower == "/list":
-            list_txt = "📋 WATCHLIST รายการสินทรัพย์:\n" + "\n".join([f"• {i['name']} ({i['symbol']})" for i in UNIVERSAL_WATCHLIST])
+            list_txt = "📋 WATCHLIST รายการสินทรัพย์:\n" + "\n".join([f"• {i['name']} ({i['symbol']}) — {i['cmd']}" for i in UNIVERSAL_WATCHLIST])
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text=list_txt))
             return
 
         if text_lower == "/scan":
             lines = ["📊 AXION V5.0 UNIVERSAL SCAN (M15)"]
-            for item in UNIVERSAL_WATCHLIST:
-                r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item["min_score"])
+            for item in list(UNIVERSAL_WATCHLIST):
+                r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item.get("min_score", 75))
                 if r:
-                    fmt = ",.2f" if item["symbol"] in ["GC=F", "BTC-USD"] else ",.4f"
+                    fmt = ",.4f" if "=X" in item["symbol"] else ",.2f"
                     sig_txt = f"🔥 {r['signal']['type']} {r['signal']['tag']}" if r.get("signal") else "⏳ รอซิก"
                     lines.append(
                         f"\n• {item['name']} ({r['price']:{fmt}})\n"
                         f"  Score B/S: {r['buy_score']}% / {r['sell_score']}% | {sig_txt}"
                     )
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)))
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)[:4900]))
             return
 
-        for item in UNIVERSAL_WATCHLIST:
+        for item in list(UNIVERSAL_WATCHLIST):
             if text_lower == item["cmd"]:
-                r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item["min_score"])
+                r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item.get("min_score", 75))
                 if r:
-                    fmt = ",.2f" if item["symbol"] in ["GC=F", "BTC-USD"] else ",.4f"
+                    fmt = ",.4f" if "=X" in item["symbol"] else ",.2f"
                     reply_txt = (
                         f"📌 {item['name']} [{r['profile']}] (M15)\n"
                         f"ราคาปัจจุบัน: {r['price']:{fmt}}\n"
@@ -943,6 +990,7 @@ if handler:
             return
 
         if text_lower in ["/help", "help", "คำสั่ง"]:
+            cmds = ", ".join([i["cmd"] for i in UNIVERSAL_WATCHLIST])
             help_txt = (
                 f"🤖 AXION QUANT CORE ({MODEL_VERSION})\n"
                 "• /version — เช็กเวอร์ชันปัจจุบันและสิ่งที่แก้ล่าสุด\n"
@@ -952,7 +1000,7 @@ if handler:
                 "• /summary — สรุปตลาดภาพรวม\n"
                 "• /list — ดูรายชื่อสินทรัพย์\n"
                 "• /scan — เช็กคะแนนทุกตัวพร้อมกัน\n"
-                "• /gold, /btc, /eur, /jpy — เช็กเจาะลึกรายตัว\n"
+                f"• เช็กรายตัว: {cmds}\n"
                 "• /upgrade <รายละเอียด> — สั่ง AI อัปเกรดระบบ\n"
                 "• /merge <เลข_PR> — อนุมัติ Merge PR"
             )
