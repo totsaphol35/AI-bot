@@ -17,7 +17,7 @@ from linebot.models import MessageEvent, TextMessage, TextSendMessage
 # ==========================================
 # 1. การตั้งค่าหลัก & Environment Variables
 # ==========================================
-MODEL_VERSION = "1.7.0-universal-dashboard-pro"
+MODEL_VERSION = "1.7.1-dashboard-auth-fix"
 
 app = Flask(__name__)
 
@@ -68,10 +68,10 @@ def save_touch_log(entry):
         json.dump(logs, f, ensure_ascii=False, indent=2)
     return True
 
-def scan_support_resistance(symbol, name, interval="15m", period="1mo"):
+def scan_support_resistance(symbol, name, interval="15m", period="5d"):
     try:
         df = yf.download(symbol, period=period, interval=interval, progress=False, auto_adjust=True)
-        if df is None or df.empty or len(df) < 60:
+        if df is None or df.empty or len(df) < 40:
             return None
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = df.columns.get_level_values(0)
@@ -510,13 +510,19 @@ def health_check():
 def dashboard_page():
     return render_template("dashboard.html")
 
+@app.route("/api/auth", methods=["GET"])
+def api_auth():
+    if not check_passcode():
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify({"ok": True, "version": MODEL_VERSION}), 200
+
 @app.route("/api/sr-radar", methods=["GET"])
 def api_sr_radar():
     if not check_passcode():
         return jsonify({"error": "Unauthorized"}), 401
     items = []
     for w in UNIVERSAL_WATCHLIST:
-        r = scan_support_resistance(w["symbol"], w["name"], interval="15m")
+        r = scan_support_resistance(w["symbol"], w["name"], interval="15m", period="5d")
         if r:
             items.append(r)
     return jsonify({"version": MODEL_VERSION, "items": items}), 200
@@ -571,6 +577,25 @@ def callback():
         abort(400)
     return "OK"
 
+def run_scan_support_async(target_uid):
+    try:
+        lines = ["🛡️ AXION SUPPORT & RESISTANCE SCAN (M15)"]
+        for item in UNIVERSAL_WATCHLIST:
+            r = scan_support_resistance(item["symbol"], item["name"], interval="15m", period="5d")
+            if r:
+                lines.append(
+                    f"\n• {item['name']} ({r['price']})\n"
+                    f"  รับ: {r['support']} ({r['sup_touches']}x) | ต้าน: {r['resistance']} ({r['res_touches']}x)\n"
+                    f"  สถานะ: {r['status']}"
+                )
+        msg = "\n".join(lines) if len(lines) > 1 else "❌ ไม่สามารถดึงข้อมูลแนวรับ-แนวต้านได้ในขณะนี้"
+        line_bot_api.push_message(target_uid, TextSendMessage(text=msg))
+    except Exception as e:
+        try:
+            line_bot_api.push_message(target_uid, TextSendMessage(text=f"❌ เกิดข้อผิดพลาดตอนสแกนแนวรับ-แนวต้าน: {e}"))
+        except Exception:
+            pass
+
 if handler:
     @handler.add(MessageEvent, message=TextMessage)
     def handle_message(event):
@@ -603,14 +628,12 @@ if handler:
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)))
             return
 
-        # คำสั่ง /scan_support
+        # คำสั่ง /scan_support (ทำงานแบบ Async ป้องกัน Timeout)
         if text_lower == "/scan_support":
-            lines = ["🛡️ AXION SUPPORT & RESISTANCE SCAN"]
-            for item in UNIVERSAL_WATCHLIST:
-                r = scan_support_resistance(item["symbol"], item["name"], interval="15m")
-                if r:
-                    lines.append(f"• {item['name']} (฿{r['price']})\n  รับ: {r['support']} ({r['sup_touches']}x) | ต้าน: {r['resistance']} ({r['res_touches']}x)\n  สถานะ: {r['status']}")
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)))
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⏳ กำลังสแกนแนวรับ-แนวต้าน รอสักครู่ครับ..."))
+            target_uid = user_id or LINE_USER_ID
+            if target_uid:
+                threading.Thread(target=run_scan_support_async, args=(target_uid,), daemon=True).start()
             return
 
         # คำสั่ง /list
