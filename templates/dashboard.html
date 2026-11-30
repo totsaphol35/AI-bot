@@ -151,4 +151,168 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
-        .replace
+        .replace(/'/g, "&#39;");
+    }
+
+    function getStatusBadgeClass(status) {
+      const s = String(status || "");
+      if (s.includes("BREAKOUT")) return "text-emerald-300 font-semibold";
+      if (s.includes("BREAKDOWN") || s.includes("CUT-LOSS")) return "text-rose-400 font-semibold";
+      if (s.includes("ใกล้แนวรับ")) return "text-emerald-400";
+      if (s.includes("ใกล้แนวต้าน")) return "text-amber-300";
+      return "text-slate-400";
+    }
+
+    async function login() {
+      const pass = document.getElementById("passcodeInput").value.trim();
+      if (!pass) {
+        showLoginError("กรุณากรอกรหัสผ่าน");
+        return;
+      }
+      await verifyAndShow(pass);
+    }
+
+    function showLoginError(msg) {
+      const errEl = document.getElementById("loginErr");
+      errEl.innerText = msg;
+      errEl.classList.remove("hidden");
+    }
+
+    async function verifyAndShow(pass) {
+      const btn = document.getElementById("loginBtn");
+      const errEl = document.getElementById("loginErr");
+      errEl.classList.add("hidden");
+      btn.disabled = true;
+      btn.innerText = "กำลังตรวจสอบ...";
+
+      try {
+        const res = await fetch("/api/auth", { headers: { "X-Passcode": pass } });
+        if (res.status === 401) {
+          showLoginError("รหัสผ่านไม่ถูกต้อง");
+          sessionStorage.removeItem("axion_pass");
+          return;
+        }
+        if (!res.ok) {
+          showLoginError(`เซิร์ฟเวอร์ยังไม่พร้อมใช้งาน (Status ${res.status})`);
+          return;
+        }
+        const authData = await res.json();
+        savedPass = pass;
+        sessionStorage.setItem("axion_pass", pass);
+        document.getElementById("sysVersion").innerText = authData.version || "-";
+        document.getElementById("loginBox").classList.add("hidden");
+        document.getElementById("mainApp").classList.remove("hidden");
+        loadData();
+      } catch (err) {
+        showLoginError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง");
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "เข้าสู่ระบบ Dashboard";
+      }
+    }
+
+    function logout() {
+      sessionStorage.removeItem("axion_pass");
+      location.reload();
+    }
+
+    function renderLogs() {
+      const q = (document.getElementById("logFilter").value || "").trim().toLowerCase();
+      const filtered = q
+        ? cachedLogs.filter(l =>
+            String(l.name || "").toLowerCase().includes(q) ||
+            String(l.symbol || "").toLowerCase().includes(q) ||
+            String(l.zone_type || "").toLowerCase().includes(q)
+          )
+        : cachedLogs;
+
+      document.getElementById("logBody").innerHTML = filtered.map(l => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-2 pr-3 text-slate-400 whitespace-nowrap">${escapeHtml(l.timestamp)}</td>
+          <td class="py-2 pr-3 font-semibold whitespace-nowrap">${escapeHtml(l.name)}</td>
+          <td class="py-2 pr-3 whitespace-nowrap">${escapeHtml(l.zone_type)}</td>
+          <td class="py-2 pr-3 font-mono">${escapeHtml(l.level)}</td>
+          <td class="py-2 pr-3 font-mono">${escapeHtml(l.price)}</td>
+          <td class="py-2 font-bold text-amber-400">${escapeHtml(l.touches)} ครั้ง</td>
+        </tr>
+      `).join("") || '<tr><td colspan="6" class="py-4 text-center text-slate-500">ไม่พบประวัติที่ตรงเงื่อนไข</td></tr>';
+    }
+
+    async function loadData() {
+      const scanBtn = document.getElementById("scanBtn");
+      scanBtn.disabled = true;
+      scanBtn.innerText = "⏳ กำลังสแกน...";
+      document.getElementById("radarBody").innerHTML = '<tr><td colspan="6" class="py-4 text-center text-slate-400">กำลังสแกนตลาดและวิเคราะห์ข่าว AI...</td></tr>';
+
+      try {
+        const [radarRes, logRes] = await Promise.all([
+          fetch("/api/sr-radar", { headers: { "X-Passcode": savedPass } }),
+          fetch("/api/sr-logs", { headers: { "X-Passcode": savedPass } })
+        ]);
+        const radarData = await radarRes.json();
+        const logData = await logRes.json();
+
+        if (radarData.version) {
+          document.getElementById("sysVersion").innerText = radarData.version;
+        }
+
+        document.getElementById("radarBody").innerHTML = (radarData.items || []).map(r => `
+          <tr class="hover:bg-slate-800/40">
+            <td class="py-2.5 pr-3 font-semibold text-slate-100 whitespace-nowrap">${escapeHtml(r.name)}</td>
+            <td class="py-2.5 pr-3 font-mono">${escapeHtml(r.price)}</td>
+            <td class="py-2.5 pr-3 font-mono text-emerald-400 whitespace-nowrap">${escapeHtml(r.support)} <span class="text-slate-400">(${escapeHtml(r.sup_touches)}x)</span></td>
+            <td class="py-2.5 pr-3 font-mono text-rose-400 whitespace-nowrap">${escapeHtml(r.resistance)} <span class="text-slate-400">(${escapeHtml(r.res_touches)}x)</span></td>
+            <td class="py-2.5 pr-3 whitespace-nowrap ${getStatusBadgeClass(r.status)}">${escapeHtml(r.status)}</td>
+            <td class="py-2.5 text-slate-300 max-w-xs">${escapeHtml(r.news || "-")}</td>
+          </tr>
+        `).join("") || '<tr><td colspan="6" class="py-4 text-center text-slate-500">ไม่พบข้อมูล</td></tr>';
+
+        cachedLogs = logData.logs || [];
+        renderLogs();
+        document.getElementById("lastUpdated").innerText = "อัปเดตล่าสุด: " + new Date().toLocaleTimeString("th-TH");
+      } catch (err) {
+        document.getElementById("radarBody").innerHTML = '<tr><td colspan="6" class="py-4 text-center text-rose-400">โหลดข้อมูลไม่สำเร็จ กรุณากด "สแกนทันที" อีกครั้ง</td></tr>';
+      } finally {
+        scanBtn.disabled = false;
+        scanBtn.innerText = "🔄 สแกนทันที (Force Scan)";
+      }
+    }
+
+    async function sendUpgrade() {
+      const detail = document.getElementById("upgradeInput").value.trim();
+      if (!detail) return;
+      document.getElementById("cmdResult").innerText = "กำลังส่งคำสั่งไปที่ GitHub...";
+      try {
+        const res = await fetch("/api/upgrade", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
+          body: JSON.stringify({ detail })
+        });
+        const data = await res.json();
+        document.getElementById("cmdResult").innerText = data.message || "ดำเนินการเสร็จสิ้น";
+        if (res.ok) document.getElementById("upgradeInput").value = "";
+      } catch (err) {
+        document.getElementById("cmdResult").innerText = "❌ ส่งคำสั่งไม่สำเร็จ กรุณาลองใหม่";
+      }
+    }
+
+    async function sendMerge() {
+      const pr = document.getElementById("mergeInput").value.trim();
+      if (!pr) return;
+      document.getElementById("cmdResult").innerText = `กำลังอนุมัติ PR #${pr}...`;
+      try {
+        const res = await fetch("/api/merge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
+          body: JSON.stringify({ pr_number: pr })
+        });
+        const data = await res.json();
+        document.getElementById("cmdResult").innerText = data.message || "ดำเนินการเสร็จสิ้น";
+        if (res.ok) document.getElementById("mergeInput").value = "";
+      } catch (err) {
+        document.getElementById("cmdResult").innerText = "❌ อนุมัติ PR ไม่สำเร็จ กรุณาลองใหม่";
+      }
+    }
+  </script>
+</body>
+</html>
