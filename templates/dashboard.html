@@ -1,7 +1,11 @@
 <!-- ==========================================
   File: templates/dashboard.html
-  UI Version: 1.10.1-ui-versioned
+  UI Version: 1.11.0-analytics-pro
   Changelog:
+    - v1.11.0-analytics-pro (2026-11-30):
+      * Added: แถบสรุปสถิติ (Analytics Bar) 4 การ์ด (รวมเหตุการณ์, ชนแนวรับ/แนวต้าน, Breakout/Cut-Loss, สินทรัพย์แอ็กทีฟสุด) คำนวณจาก Google Sheets และฟังก์ชัน formatLogTime() ย่อรูปแบบวัน-เวลาให้อ่านง่าย
+      * Changed: ปรับการแสดงผลวัน-เวลาในตารางประวัติให้กระชับขึ้น
+      * Removed: ไม่มี
     - v1.10.1-ui-versioned (2026-11-30):
       * Added: ฝังบล็อกประวัติเวอร์ชัน (Changelog) ไว้บนสุดของไฟล์ และแสดง UI Version คู่กับ Backend Version บนหน้า Header
       * Changed: ปรับโครงสร้าง Header ให้เช็กเวอร์ชันหน้าบ้าน-หลังบ้านแยกกันได้ชัดเจน
@@ -60,6 +64,38 @@
         <button onclick="logout()" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs">
           ออกจากระบบ
         </button>
+      </div>
+    </div>
+
+    <!-- โซน 0: แถบสรุปสถิติ (Analytics Bar) -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-[11px] text-slate-400">เหตุการณ์ทั้งหมด (Google Sheets)</p>
+        <p id="statTotal" class="text-2xl font-bold text-slate-100 mt-1">0</p>
+        <p class="text-[11px] text-slate-500 mt-0.5">รายการล่าสุดสูงสุด 100 แถว</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-[11px] text-slate-400">ชนแนวรับ / แนวต้าน</p>
+        <p class="text-2xl font-bold mt-1">
+          <span id="statSup" class="text-emerald-400">0</span>
+          <span class="text-slate-600 text-base">/</span>
+          <span id="statRes" class="text-rose-400">0</span>
+        </p>
+        <p class="text-[11px] text-slate-500 mt-0.5">Support / Resistance</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-[11px] text-slate-400">Breakout / Cut-Loss</p>
+        <p class="text-2xl font-bold mt-1">
+          <span id="statBrkOut" class="text-sky-400">0</span>
+          <span class="text-slate-600 text-base">/</span>
+          <span id="statBrkDown" class="text-amber-400">0</span>
+        </p>
+        <p class="text-[11px] text-slate-500 mt-0.5">ทะลุแนวต้าน / หลุดแนวรับ</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-[11px] text-slate-400">สินทรัพย์ที่แอ็กทีฟที่สุด</p>
+        <p id="statTopAsset" class="text-xl font-bold text-purple-400 mt-1 truncate">-</p>
+        <p id="statTopCount" class="text-[11px] text-slate-500 mt-0.5">ยังไม่มีข้อมูล</p>
       </div>
     </div>
 
@@ -136,7 +172,7 @@
   </div>
 
   <script>
-    const UI_VERSION = "1.10.1-ui-versioned";
+    const UI_VERSION = "1.11.0-analytics-pro";
     document.getElementById("uiVersion").innerText = UI_VERSION;
 
     let savedPass = sessionStorage.getItem("axion_pass") || "";
@@ -154,6 +190,18 @@
         .replace(/'/g, "&#39;");
     }
 
+    // ย่อรูปแบบวัน-เวลาจาก Google Sheets ให้อ่านง่าย
+    function formatLogTime(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return "-";
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        const pad = n => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+      return s;
+    }
+
     function getStatusBadgeClass(status) {
       const s = String(status || "");
       if (s.includes("BREAKOUT")) return "text-emerald-300 font-semibold";
@@ -161,6 +209,38 @@
       if (s.includes("ใกล้แนวรับ")) return "text-emerald-400";
       if (s.includes("ใกล้แนวต้าน")) return "text-amber-300";
       return "text-slate-400";
+    }
+
+    function updateAnalytics(logs) {
+      const list = Array.isArray(logs) ? logs : [];
+      let sup = 0, res = 0, brkOut = 0, brkDown = 0;
+      const assetCounts = {};
+
+      for (const l of list) {
+        const z = String(l.zone_type || "").toUpperCase();
+        if (z.includes("BREAKOUT")) brkOut++;
+        else if (z.includes("BREAKDOWN") || z.includes("CUT-LOSS")) brkDown++;
+        else if (z.includes("SUPPORT")) sup++;
+        else if (z.includes("RESISTANCE")) res++;
+
+        const name = String(l.name || l.symbol || "Unknown");
+        assetCounts[name] = (assetCounts[name] || 0) + 1;
+      }
+
+      document.getElementById("statTotal").innerText = list.length;
+      document.getElementById("statSup").innerText = sup;
+      document.getElementById("statRes").innerText = res;
+      document.getElementById("statBrkOut").innerText = brkOut;
+      document.getElementById("statBrkDown").innerText = brkDown;
+
+      const sortedAssets = Object.entries(assetCounts).sort((a, b) => b[1] - a[1]);
+      if (sortedAssets.length > 0) {
+        document.getElementById("statTopAsset").innerText = sortedAssets[0][0];
+        document.getElementById("statTopCount").innerText = `เกิดเหตุการณ์ ${sortedAssets[0][1]} ครั้ง`;
+      } else {
+        document.getElementById("statTopAsset").innerText = "-";
+        document.getElementById("statTopCount").innerText = "ยังไม่มีข้อมูล";
+      }
     }
 
     async function login() {
@@ -228,7 +308,7 @@
 
       document.getElementById("logBody").innerHTML = filtered.map(l => `
         <tr class="hover:bg-slate-800/40">
-          <td class="py-2 pr-3 text-slate-400 whitespace-nowrap">${escapeHtml(l.timestamp)}</td>
+          <td class="py-2 pr-3 text-slate-400 font-mono whitespace-nowrap">${escapeHtml(formatLogTime(l.timestamp))}</td>
           <td class="py-2 pr-3 font-semibold whitespace-nowrap">${escapeHtml(l.name)}</td>
           <td class="py-2 pr-3 whitespace-nowrap">${escapeHtml(l.zone_type)}</td>
           <td class="py-2 pr-3 font-mono">${escapeHtml(l.level)}</td>
@@ -268,6 +348,7 @@
         `).join("") || '<tr><td colspan="6" class="py-4 text-center text-slate-500">ไม่พบข้อมูล</td></tr>';
 
         cachedLogs = logData.logs || [];
+        updateAnalytics(cachedLogs);
         renderLogs();
         document.getElementById("lastUpdated").innerText = "อัปเดตล่าสุด: " + new Date().toLocaleTimeString("th-TH");
       } catch (err) {
