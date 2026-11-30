@@ -1,4 +1,5 @@
 import os
+import gc
 import sys
 import hmac
 import time
@@ -17,9 +18,16 @@ from linebot.models import MessageEvent, TextMessage, TextSendMessage
 # ==========================================
 # 0. ประวัติเวอร์ชัน (Version & Changelog)
 # ==========================================
-MODEL_VERSION = "1.12.0-watchlist-manager"
+MODEL_VERSION = "1.12.1-stocks-only-ram-opt"
 
 VERSION_HISTORY = [
+    {
+        "version": "1.12.1-stocks-only-ram-opt",
+        "date": "2026-11-30",
+        "added": "เพิ่มระบบคืนหน่วยความจำอัตโนมัติ (gc.collect และเคลียร์ DataFrame) หลังสแกนแต่ละสินทรัพย์เพื่อลดการใช้ RAM บน Render Free Tier",
+        "changed": "ปรับค่าเริ่มต้น DEFAULT_WATCHLIST ให้เหลือเฉพาะหุ้น/ETF 4 ตัว (RKLB, QQQI, SCHG, JEPQ) เพื่อความรวดเร็วและประหยัดทรัพยากร",
+        "removed": "เอา GOLD (GC=F), BITCOIN (BTC-USD), EUR/USD (EURUSD=X) และ USD/JPY (JPY=X) ออกจากค่าเริ่มต้น DEFAULT_WATCHLIST"
+    },
     {
         "version": "1.12.0-watchlist-manager",
         "date": "2026-11-30",
@@ -77,14 +85,10 @@ line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN) if LINE_CHANNEL_ACCESS_TOKE
 handler = WebhookHandler(LINE_CHANNEL_SECRET) if LINE_CHANNEL_SECRET else None
 
 DEFAULT_WATCHLIST = [
-    {"cmd": "/gold", "symbol": "GC=F",     "name": "GOLD (XAUUSD)", "min_score": 75},
-    {"cmd": "/btc",  "symbol": "BTC-USD",  "name": "BITCOIN (BTC)", "min_score": 75},
-    {"cmd": "/eur",  "symbol": "EURUSD=X", "name": "EUR/USD",       "min_score": 75},
-    {"cmd": "/jpy",  "symbol": "JPY=X",    "name": "USD/JPY",       "min_score": 75},
-    {"cmd": "/rklb", "symbol": "RKLB",     "name": "Rocket Lab (RKLB)", "min_score": 75},
-    {"cmd": "/qqqi", "symbol": "QQQI",     "name": "NEOS Nasdaq-100 (QQQI)", "min_score": 75},
-    {"cmd": "/schg", "symbol": "SCHG",     "name": "Schwab US Large-Cap Growth (SCHG)", "min_score": 75},
-    {"cmd": "/jepq", "symbol": "JEPQ",     "name": "JPMorgan Nasdaq Equity (JEPQ)", "min_score": 75},
+    {"cmd": "/rklb", "symbol": "RKLB", "name": "Rocket Lab (RKLB)", "min_score": 75},
+    {"cmd": "/qqqi", "symbol": "QQQI", "name": "NEOS Nasdaq-100 (QQQI)", "min_score": 75},
+    {"cmd": "/schg", "symbol": "SCHG", "name": "Schwab US Large-Cap Growth (SCHG)", "min_score": 75},
+    {"cmd": "/jepq", "symbol": "JEPQ", "name": "JPMorgan Nasdaq Equity (JEPQ)", "min_score": 75},
 ]
 
 WATCHLIST_FILE = "watchlist_custom.json"
@@ -234,6 +238,8 @@ def save_touch_log(entry):
     return True
 
 def scan_support_resistance(symbol, name, interval="15m", period="5d", include_news=True):
+    df = None
+    df_closed = None
     try:
         df = yf.download(symbol, period=period, interval=interval, progress=False, auto_adjust=True)
         if df is None or df.empty or len(df) < 40:
@@ -347,6 +353,9 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d", include_n
     except Exception as e:
         print(f"SR Scan error ({symbol}): {e}")
         return None
+    finally:
+        del df, df_closed
+        gc.collect()
 
 # ==========================================
 # 4. ฟังก์ชันดึงข้อมูล & แกนวิเคราะห์ SMC M15
@@ -398,225 +407,233 @@ def get_asset_profile(symbol):
         return {"name": "FX-INV", "use_dxy": True, "is_usd_dir": False, "sl_buf": 0.40, "body_lim": 1.60}
     return {"name": "STOCK/ETF", "use_dxy": False, "is_usd_dir": False, "sl_buf": 0.50, "body_lim": 1.70}
 
-def analyze_universal_smc_m15(symbol="GC=F", interval="15m", min_score=75):
-    df = fetch_clean_history(symbol, period="1mo", interval=interval)
-    if df is None or len(df) < 210:
-        return None
+def analyze_universal_smc_m15(symbol="RKLB", interval="15m", min_score=75):
+    df = None
+    df_h1 = None
+    df_closed = None
+    try:
+        df = fetch_clean_history(symbol, period="1mo", interval=interval)
+        if df is None or len(df) < 210:
+            return None
 
-    prof = get_asset_profile(symbol)
-    df_h1 = fetch_clean_history(symbol, period="1mo", interval="1h")
-    htf_bull, htf_bear = True, False
-    crt_high, crt_low = None, None
-    if df_h1 is not None and len(df_h1) >= 55:
-        h1_c = float(df_h1['Close'].iloc[-2])
-        h1_e50 = float(df_h1['Close'].ewm(span=50, adjust=False).mean().iloc[-2])
-        htf_bull = bool(h1_c > h1_e50)
-        htf_bear = bool(h1_c < h1_e50)
-        crt_high = float(df_h1['High'].iloc[-2])
-        crt_low = float(df_h1['Low'].iloc[-2])
+        prof = get_asset_profile(symbol)
+        df_h1 = fetch_clean_history(symbol, period="1mo", interval="1h")
+        htf_bull, htf_bear = True, False
+        crt_high, crt_low = None, None
+        if df_h1 is not None and len(df_h1) >= 55:
+            h1_c = float(df_h1['Close'].iloc[-2])
+            h1_e50 = float(df_h1['Close'].ewm(span=50, adjust=False).mean().iloc[-2])
+            htf_bull = bool(h1_c > h1_e50)
+            htf_bear = bool(h1_c < h1_e50)
+            crt_high = float(df_h1['High'].iloc[-2])
+            crt_low = float(df_h1['Low'].iloc[-2])
 
-    dxy_support_buy, dxy_support_sell = True, True
-    dxy_status = f"ปิดใช้งาน ({prof['name']})"
-    if prof["use_dxy"]:
-        df_dxy = fetch_clean_history("DX-Y.NYB", period="5d", interval=interval)
-        if df_dxy is not None and len(df_dxy) >= 25:
-            dxy_c = float(df_dxy['Close'].iloc[-2])
-            dxy_e20 = float(df_dxy['Close'].ewm(span=20, adjust=False).mean().iloc[-2])
-            dxy_bull = bool(dxy_c > dxy_e20)
-            dxy_bear = bool(dxy_c < dxy_e20)
-            dxy_support_buy = dxy_bull if prof["is_usd_dir"] else dxy_bear
-            dxy_support_sell = dxy_bear if prof["is_usd_dir"] else dxy_bull
-            dxy_status = "แข็งค่า (DXY▲)" if dxy_bull else "อ่อนค่า (DXY▼)"
-        else:
-            dxy_status = "Neutral"
-
-    df_closed = df.iloc[:-1].copy()
-    opens = df_closed['Open'].values
-    highs = df_closed['High'].values
-    lows = df_closed['Low'].values
-    closes = df_closed['Close'].values
-    times = df_closed.index
-
-    ema50 = df_closed['Close'].ewm(span=50, adjust=False).mean().values
-    ema200 = df_closed['Close'].ewm(span=200, adjust=False).mean().values
-    atr = calculate_atr_series(df_closed, 14).values
-    rsi_series = calculate_wilder_rsi(df_closed['Close'], 14).values
-
-    bull_zones, bear_zones = [], []
-    buy_side_liq, sell_side_liq = [], []
-    last_piv_high, last_piv_low = None, None
-    last_sell_sweep_idx, last_sell_sweep_eq = None, False
-    last_buy_sweep_idx, last_buy_sweep_eq = None, False
-
-    max_zones = 6
-    piv_len = 5
-    sweep_win = 5
-    last_signal = None
-    buy_score = sell_score = 0
-
-    start_idx = max(len(df_closed) - 250, 15)
-    for i in range(start_idx, len(df_closed)):
-        o, h, l, c = opens[i], highs[i], lows[i], closes[i]
-        cur_atr = atr[i]
-        if not np.isfinite(cur_atr) or cur_atr <= 0:
-            continue
-
-        if i >= piv_len * 2:
-            p_idx = i - piv_len
-            win_h = highs[p_idx - piv_len: p_idx + piv_len + 1]
-            win_l = lows[p_idx - piv_len: p_idx + piv_len + 1]
-            if highs[p_idx] == np.max(win_h):
-                is_eqh = (last_piv_high is not None) and (abs(highs[p_idx] - last_piv_high) <= cur_atr * 0.25)
-                buy_side_liq.append({"price": float(highs[p_idx]), "is_eq": is_eqh})
-                if len(buy_side_liq) > 5: buy_side_liq.pop(0)
-                last_piv_high = float(highs[p_idx])
-            if lows[p_idx] == np.min(win_l):
-                is_eql = (last_piv_low is not None) and (abs(lows[p_idx] - last_piv_low) <= cur_atr * 0.25)
-                sell_side_liq.append({"price": float(lows[p_idx]), "is_eq": is_eql})
-                if len(sell_side_liq) > 5: sell_side_liq.pop(0)
-                last_piv_low = float(lows[p_idx])
-
-        new_sell_liq = []
-        for liq in sell_side_liq:
-            if l < liq["price"]:
-                last_sell_sweep_idx = i
-                last_sell_sweep_eq = liq["is_eq"]
+        dxy_support_buy, dxy_support_sell = True, True
+        dxy_status = f"ปิดใช้งาน ({prof['name']})"
+        if prof["use_dxy"]:
+            df_dxy = fetch_clean_history("DX-Y.NYB", period="5d", interval=interval)
+            if df_dxy is not None and len(df_dxy) >= 25:
+                dxy_c = float(df_dxy['Close'].iloc[-2])
+                dxy_e20 = float(df_dxy['Close'].ewm(span=20, adjust=False).mean().iloc[-2])
+                dxy_bull = bool(dxy_c > dxy_e20)
+                dxy_bear = bool(dxy_c < dxy_e20)
+                dxy_support_buy = dxy_bull if prof["is_usd_dir"] else dxy_bear
+                dxy_support_sell = dxy_bear if prof["is_usd_dir"] else dxy_bull
+                dxy_status = "แข็งค่า (DXY▲)" if dxy_bull else "อ่อนค่า (DXY▼)"
             else:
-                new_sell_liq.append(liq)
-        sell_side_liq = new_sell_liq
+                dxy_status = "Neutral"
+            del df_dxy
 
-        new_buy_liq = []
-        for liq in buy_side_liq:
-            if h > liq["price"]:
-                last_buy_sweep_idx = i
-                last_buy_sweep_eq = liq["is_eq"]
-            else:
-                new_buy_liq.append(liq)
-        buy_side_liq = new_buy_liq
+        df_closed = df.iloc[:-1].copy()
+        opens = df_closed['Open'].values
+        highs = df_closed['High'].values
+        lows = df_closed['Low'].values
+        closes = df_closed['Close'].values
+        times = df_closed.index
 
-        tapped_bull, tapped_bull_bot, new_bull = False, None, []
-        for z in bull_zones:
-            if l <= z['top'] and c >= z['bot']:
-                tapped_bull = True
-                tapped_bull_bot = z['bot'] if tapped_bull_bot is None else min(tapped_bull_bot, z['bot'])
-            if c >= z['bot']:
-                new_bull.append(z)
-        bull_zones = new_bull
+        ema50 = df_closed['Close'].ewm(span=50, adjust=False).mean().values
+        ema200 = df_closed['Close'].ewm(span=200, adjust=False).mean().values
+        atr = calculate_atr_series(df_closed, 14).values
+        rsi_series = calculate_wilder_rsi(df_closed['Close'], 14).values
 
-        tapped_bear, tapped_bear_top, new_bear = False, None, []
-        for z in bear_zones:
-            if h >= z['bot'] and c <= z['top']:
-                tapped_bear = True
-                tapped_bear_top = z['top'] if tapped_bear_top is None else max(tapped_bear_top, z['top'])
-            if c <= z['top']:
-                new_bear.append(z)
-        bear_zones = new_bear
+        bull_zones, bear_zones = [], []
+        buy_side_liq, sell_side_liq = [], []
+        last_piv_high, last_piv_low = None, None
+        last_sell_sweep_idx, last_sell_sweep_eq = None, False
+        last_buy_sweep_idx, last_buy_sweep_eq = None, False
 
-        if i == len(df_closed) - 1:
-            bar_range = h - l
-            body_size = abs(c - o)
-            lower_wick = min(o, c) - l
-            upper_wick = h - max(o, c)
-            prev_mid = (highs[i - 1] + lows[i - 1]) / 2.0
+        max_zones = 6
+        piv_len = 5
+        sweep_win = 5
+        last_signal = None
+        buy_score = sell_score = 0
 
-            is_normal_body = bar_range > 0 and (body_size <= cur_atr * prof["body_lim"])
-            prev_not_dump = (opens[i - 1] - closes[i - 1]) <= cur_atr * prof["body_lim"]
-            prev_not_pump = (closes[i - 1] - opens[i - 1]) <= cur_atr * prof["body_lim"]
+        start_idx = max(len(df_closed) - 250, 15)
+        for i in range(start_idx, len(df_closed)):
+            o, h, l, c = opens[i], highs[i], lows[i], closes[i]
+            cur_atr = atr[i]
+            if not np.isfinite(cur_atr) or cur_atr <= 0:
+                continue
 
-            is_bull_candle = (c > o) and (c > prev_mid) and bar_range > 0 and (lower_wick / bar_range) >= 0.35
-            is_bear_candle = (c < o) and (c < prev_mid) and bar_range > 0 and (upper_wick / bar_range) >= 0.35
+            if i >= piv_len * 2:
+                p_idx = i - piv_len
+                win_h = highs[p_idx - piv_len: p_idx + piv_len + 1]
+                win_l = lows[p_idx - piv_len: p_idx + piv_len + 1]
+                if highs[p_idx] == np.max(win_h):
+                    is_eqh = (last_piv_high is not None) and (abs(highs[p_idx] - last_piv_high) <= cur_atr * 0.25)
+                    buy_side_liq.append({"price": float(highs[p_idx]), "is_eq": is_eqh})
+                    if len(buy_side_liq) > 5: buy_side_liq.pop(0)
+                    last_piv_high = float(highs[p_idx])
+                if lows[p_idx] == np.min(win_l):
+                    is_eql = (last_piv_low is not None) and (abs(lows[p_idx] - last_piv_low) <= cur_atr * 0.25)
+                    sell_side_liq.append({"price": float(lows[p_idx]), "is_eq": is_eql})
+                    if len(sell_side_liq) > 5: sell_side_liq.pop(0)
+                    last_piv_low = float(lows[p_idx])
 
-            r_high = float(np.max(highs[max(0, i - 50): i + 1]))
-            r_low = float(np.min(lows[max(0, i - 50): i + 1]))
-            eq_lvl = (r_high + r_low) / 2.0
-            is_discount = c <= eq_lvl
-            is_premium = c >= eq_lvl
+            new_sell_liq = []
+            for liq in sell_side_liq:
+                if l < liq["price"]:
+                    last_sell_sweep_idx = i
+                    last_sell_sweep_eq = liq["is_eq"]
+                else:
+                    new_sell_liq.append(liq)
+            sell_side_liq = new_sell_liq
 
-            not_over_buy = (c - ema50[i]) <= (cur_atr * 2.40)
-            not_over_sell = (ema50[i] - c) <= (cur_atr * 2.40)
+            new_buy_liq = []
+            for liq in buy_side_liq:
+                if h > liq["price"]:
+                    last_buy_sweep_idx = i
+                    last_buy_sweep_eq = liq["is_eq"]
+                else:
+                    new_buy_liq.append(liq)
+            buy_side_liq = new_buy_liq
 
-            bull_div = (l < np.min(lows[i - 10: i])) and (rsi_series[i] > np.min(rsi_series[i - 10: i]))
-            bear_div = (h > np.max(highs[i - 10: i])) and (rsi_series[i] < np.max(rsi_series[i - 10: i]))
+            tapped_bull, tapped_bull_bot, new_bull = False, None, []
+            for z in bull_zones:
+                if l <= z['top'] and c >= z['bot']:
+                    tapped_bull = True
+                    tapped_bull_bot = z['bot'] if tapped_bull_bot is None else min(tapped_bull_bot, z['bot'])
+                if c >= z['bot']:
+                    new_bull.append(z)
+            bull_zones = new_bull
 
-            recent_sell_sweep = (last_sell_sweep_idx is not None) and ((i - last_sell_sweep_idx) <= sweep_win)
-            recent_buy_sweep = (last_buy_sweep_idx is not None) and ((i - last_buy_sweep_idx) <= sweep_win)
+            tapped_bear, tapped_bear_top, new_bear = False, None, []
+            for z in bear_zones:
+                if h >= z['bot'] and c <= z['top']:
+                    tapped_bear = True
+                    tapped_bear_top = z['top'] if tapped_bear_top is None else max(tapped_bear_top, z['top'])
+                if c <= z['top']:
+                    new_bear.append(z)
+            bear_zones = new_bear
 
-            setup_liq_buy = recent_sell_sweep and tapped_bull
-            setup_crt_buy = (crt_low is not None) and (l < crt_low) and (c > crt_low)
-            setup_pb_buy = tapped_bull and (c > ema200[i] and ema50[i] >= ema200[i]) and (abs(l - ema50[i]) <= cur_atr * 1.2)
+            if i == len(df_closed) - 1:
+                bar_range = h - l
+                body_size = abs(c - o)
+                lower_wick = min(o, c) - l
+                upper_wick = h - max(o, c)
+                prev_mid = (highs[i - 1] + lows[i - 1]) / 2.0
 
-            setup_liq_sell = recent_buy_sweep and tapped_bear
-            setup_crt_sell = (crt_high is not None) and (h > crt_high) and (c < crt_high)
-            setup_pb_sell = tapped_bear and (c < ema200[i] and ema50[i] <= ema200[i]) and (abs(h - ema50[i]) <= cur_atr * 1.2)
+                is_normal_body = bar_range > 0 and (body_size <= cur_atr * prof["body_lim"])
+                prev_not_dump = (opens[i - 1] - closes[i - 1]) <= cur_atr * prof["body_lim"]
+                prev_not_pump = (closes[i - 1] - opens[i - 1]) <= cur_atr * prof["body_lim"]
 
-            any_buy_setup = setup_liq_buy or setup_crt_buy or setup_pb_buy
-            any_sell_setup = setup_liq_sell or setup_crt_sell or setup_pb_sell
+                is_bull_candle = (c > o) and (c > prev_mid) and bar_range > 0 and (lower_wick / bar_range) >= 0.35
+                is_bear_candle = (c < o) and (c < prev_mid) and bar_range > 0 and (upper_wick / bar_range) >= 0.35
 
-            buy_tag = "[LIQ]" if setup_liq_buy else ("[CRT]" if setup_crt_buy else "[PB]")
-            sell_tag = "[LIQ]" if setup_liq_sell else ("[CRT]" if setup_crt_sell else "[PB]")
+                r_high = float(np.max(highs[max(0, i - 50): i + 1]))
+                r_low = float(np.min(lows[max(0, i - 50): i + 1]))
+                eq_lvl = (r_high + r_low) / 2.0
+                is_discount = c <= eq_lvl
+                is_premium = c >= eq_lvl
 
-            buy_score = (
-                (15 if (c > ema200[i] and ema50[i] >= ema200[i]) else 0) +
-                (15 if htf_bull else 0) +
-                (15 if dxy_support_buy else 0) +
-                (15 if tapped_bull else 0) +
-                ((20 if last_sell_sweep_eq else 15) if (recent_sell_sweep or setup_crt_buy) else 0) +
-                (15 if is_discount else 0) +
-                (10 if bull_div else 5)
-            )
-            sell_score = (
-                (15 if (c < ema200[i] and ema50[i] <= ema200[i]) else 0) +
-                (15 if htf_bear else 0) +
-                (15 if dxy_support_sell else 0) +
-                (15 if tapped_bear else 0) +
-                ((20 if last_buy_sweep_eq else 15) if (recent_buy_sweep or setup_crt_sell) else 0) +
-                (15 if is_premium else 0) +
-                (10 if bear_div else 5)
-            )
+                not_over_buy = (c - ema50[i]) <= (cur_atr * 2.40)
+                not_over_sell = (ema50[i] - c) <= (cur_atr * 2.40)
 
-            if any_buy_setup and is_bull_candle and is_normal_body and prev_not_dump and not_over_buy and buy_score >= min_score:
-                base_sl = min(l, tapped_bull_bot) if tapped_bull_bot is not None else l
-                sl_p = base_sl - (prof["sl_buf"] * cur_atr)
-                risk = max(c - sl_p, cur_atr * 0.6)
-                last_signal = {
-                    "type": "BUY", "tag": buy_tag, "score": min(buy_score, 100), "bar_time": str(times[i]),
-                    "entry": c, "sl": sl_p,
-                    "tp1": c + 1.5 * risk, "tp2": c + 2.5 * risk, "tp3": c + 3.5 * risk
-                }
-            elif any_sell_setup and is_bear_candle and is_normal_body and prev_not_pump and not_over_sell and sell_score >= min_score:
-                base_sl = max(h, tapped_bear_top) if tapped_bear_top is not None else h
-                sl_p = base_sl + (prof["sl_buf"] * cur_atr)
-                risk = max(sl_p - c, cur_atr * 0.6)
-                last_signal = {
-                    "type": "SELL", "tag": sell_tag, "score": min(sell_score, 100), "bar_time": str(times[i]),
-                    "entry": c, "sl": sl_p,
-                    "tp1": c - 1.5 * risk, "tp2": c - 2.5 * risk, "tp3": c - 3.5 * risk
-                }
+                bull_div = (l < np.min(lows[i - 10: i])) and (rsi_series[i] > np.min(rsi_series[i - 10: i]))
+                bear_div = (h > np.max(highs[i - 10: i])) and (rsi_series[i] < np.max(rsi_series[i - 10: i]))
 
-        if i >= 2:
-            if l > highs[i - 2] and (l - highs[i - 2]) >= cur_atr * 0.20:
-                bull_zones.append({"type": "FVG", "top": float(l), "bot": float(highs[i - 2])})
-            if h < lows[i - 2] and (lows[i - 2] - h) >= cur_atr * 0.20:
-                bear_zones.append({"type": "FVG", "top": float(lows[i - 2]), "bot": float(h)})
-        if i >= 1:
-            if closes[i - 1] < opens[i - 1] and (c - o) >= cur_atr * 1.20 and c > highs[i - 1]:
-                bull_zones.append({"type": "OB", "top": float(highs[i - 1]), "bot": float(lows[i - 1])})
-            if closes[i - 1] > opens[i - 1] and (o - c) >= cur_atr * 1.20 and c < lows[i - 1]:
-                bear_zones.append({"type": "OB", "top": float(highs[i - 1]), "bot": float(lows[i - 1])})
+                recent_sell_sweep = (last_sell_sweep_idx is not None) and ((i - last_sell_sweep_idx) <= sweep_win)
+                recent_buy_sweep = (last_buy_sweep_idx is not None) and ((i - last_buy_sweep_idx) <= sweep_win)
 
-        if len(bull_zones) > max_zones: bull_zones = bull_zones[-max_zones:]
-        if len(bear_zones) > max_zones: bear_zones = bear_zones[-max_zones:]
+                setup_liq_buy = recent_sell_sweep and tapped_bull
+                setup_crt_buy = (crt_low is not None) and (l < crt_low) and (c > crt_low)
+                setup_pb_buy = tapped_bull and (c > ema200[i] and ema50[i] >= ema200[i]) and (abs(l - ema50[i]) <= cur_atr * 1.2)
 
-    return {
-        "symbol": symbol,
-        "profile": prof["name"],
-        "price": float(closes[-1]),
-        "trend": f"H1 {'ขาขึ้น 🟢' if htf_bull else 'ขาลง 🔴'} | DXY {dxy_status}",
-        "buy_score": min(buy_score, 100),
-        "sell_score": min(sell_score, 100),
-        "bar_time": str(times[-1]),
-        "signal": last_signal
-    }
+                setup_liq_sell = recent_buy_sweep and tapped_bear
+                setup_crt_sell = (crt_high is not None) and (h > crt_high) and (c < crt_high)
+                setup_pb_sell = tapped_bear and (c < ema200[i] and ema50[i] <= ema200[i]) and (abs(h - ema50[i]) <= cur_atr * 1.2)
+
+                any_buy_setup = setup_liq_buy or setup_crt_buy or setup_pb_buy
+                any_sell_setup = setup_liq_sell or setup_crt_sell or setup_pb_sell
+
+                buy_tag = "[LIQ]" if setup_liq_buy else ("[CRT]" if setup_crt_buy else "[PB]")
+                sell_tag = "[LIQ]" if setup_liq_sell else ("[CRT]" if setup_crt_sell else "[PB]")
+
+                buy_score = (
+                    (15 if (c > ema200[i] and ema50[i] >= ema200[i]) else 0) +
+                    (15 if htf_bull else 0) +
+                    (15 if dxy_support_buy else 0) +
+                    (15 if tapped_bull else 0) +
+                    ((20 if last_sell_sweep_eq else 15) if (recent_sell_sweep or setup_crt_buy) else 0) +
+                    (15 if is_discount else 0) +
+                    (10 if bull_div else 5)
+                )
+                sell_score = (
+                    (15 if (c < ema200[i] and ema50[i] <= ema200[i]) else 0) +
+                    (15 if htf_bear else 0) +
+                    (15 if dxy_support_sell else 0) +
+                    (15 if tapped_bear else 0) +
+                    ((20 if last_buy_sweep_eq else 15) if (recent_buy_sweep or setup_crt_sell) else 0) +
+                    (15 if is_premium else 0) +
+                    (10 if bear_div else 5)
+                )
+
+                if any_buy_setup and is_bull_candle and is_normal_body and prev_not_dump and not_over_buy and buy_score >= min_score:
+                    base_sl = min(l, tapped_bull_bot) if tapped_bull_bot is not None else l
+                    sl_p = base_sl - (prof["sl_buf"] * cur_atr)
+                    risk = max(c - sl_p, cur_atr * 0.6)
+                    last_signal = {
+                        "type": "BUY", "tag": buy_tag, "score": min(buy_score, 100), "bar_time": str(times[i]),
+                        "entry": c, "sl": sl_p,
+                        "tp1": c + 1.5 * risk, "tp2": c + 2.5 * risk, "tp3": c + 3.5 * risk
+                    }
+                elif any_sell_setup and is_bear_candle and is_normal_body and prev_not_pump and not_over_sell and sell_score >= min_score:
+                    base_sl = max(h, tapped_bear_top) if tapped_bear_top is not None else h
+                    sl_p = base_sl + (prof["sl_buf"] * cur_atr)
+                    risk = max(sl_p - c, cur_atr * 0.6)
+                    last_signal = {
+                        "type": "SELL", "tag": sell_tag, "score": min(sell_score, 100), "bar_time": str(times[i]),
+                        "entry": c, "sl": sl_p,
+                        "tp1": c - 1.5 * risk, "tp2": c - 2.5 * risk, "tp3": c - 3.5 * risk
+                    }
+
+            if i >= 2:
+                if l > highs[i - 2] and (l - highs[i - 2]) >= cur_atr * 0.20:
+                    bull_zones.append({"type": "FVG", "top": float(l), "bot": float(highs[i - 2])})
+                if h < lows[i - 2] and (lows[i - 2] - h) >= cur_atr * 0.20:
+                    bear_zones.append({"type": "FVG", "top": float(lows[i - 2]), "bot": float(h)})
+            if i >= 1:
+                if closes[i - 1] < opens[i - 1] and (c - o) >= cur_atr * 1.20 and c > highs[i - 1]:
+                    bull_zones.append({"type": "OB", "top": float(highs[i - 1]), "bot": float(lows[i - 1])})
+                if closes[i - 1] > opens[i - 1] and (o - c) >= cur_atr * 1.20 and c < lows[i - 1]:
+                    bear_zones.append({"type": "OB", "top": float(highs[i - 1]), "bot": float(lows[i - 1])})
+
+            if len(bull_zones) > max_zones: bull_zones = bull_zones[-max_zones:]
+            if len(bear_zones) > max_zones: bear_zones = bear_zones[-max_zones:]
+
+        return {
+            "symbol": symbol,
+            "profile": prof["name"],
+            "price": float(closes[-1]),
+            "trend": f"H1 {'ขาขึ้น 🟢' if htf_bull else 'ขาลง 🔴'} | DXY {dxy_status}",
+            "buy_score": min(buy_score, 100),
+            "sell_score": min(sell_score, 100),
+            "bar_time": str(times[-1]),
+            "signal": last_signal
+        }
+    finally:
+        del df, df_h1, df_closed
+        gc.collect()
 
 # ==========================================
 # 5. ระบบแจ้งเตือนอัตโนมัติ (ส่งเข้า DISCORD เท่านั้น เพื่อประหยัดโควตา LINE ฟรี)
@@ -665,6 +682,7 @@ def scan_universal_and_notify_all():
                     f"• ข่าว AI: {sr['news']}"
                 )
                 send_discord_alert(sr_msg)
+        gc.collect()
     return results
 
 def background_scanner_loop():
@@ -675,6 +693,8 @@ def background_scanner_loop():
             scan_universal_and_notify_all()
         except Exception as e:
             print(f"Background scan error: {e}")
+        finally:
+            gc.collect()
         time.sleep(SCAN_INTERVAL_SEC)
 
 # ==========================================
@@ -744,6 +764,7 @@ def api_sr_radar():
         r = scan_support_resistance(w["symbol"], w["name"], interval="15m", period="5d", include_news=True)
         if r:
             items.append(r)
+    gc.collect()
     return jsonify({"version": MODEL_VERSION, "items": items}), 200
 
 @app.route("/api/sr-logs", methods=["GET"])
@@ -820,6 +841,8 @@ def run_scan_support_async(target_uid):
             line_bot_api.push_message(target_uid, TextSendMessage(text="❌ เกิดข้อผิดพลาดตอนสแกนแนวรับ-แนวต้าน กรุณาลองใหม่"))
         except Exception:
             pass
+    finally:
+        gc.collect()
 
 def run_news_async(target_uid):
     try:
