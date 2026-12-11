@@ -18,9 +18,16 @@ from linebot.models import MessageEvent, TextMessage, TextSendMessage
 # ==========================================
 # 0. ประวัติเวอร์ชัน (Version & Changelog)
 # ==========================================
-MODEL_VERSION = "1.12.1-stocks-only-ram-opt"
+MODEL_VERSION = "1.13.0-snapshot-chrome-pro"
 
 VERSION_HISTORY = [
+    {
+        "version": "1.13.0-snapshot-chrome-pro",
+        "date": "2026-12-11",
+        "added": "เพิ่ม Cache-First API (/api/snapshot, /api/settings, /api/force-scan, /api/test-alert) รองรับ Axion Chrome Extension และ Web Dashboard แบบเรียลไทม์, ระบบรันเลขออเดอร์ #Order พร้อม Entry/TP1/TP2/TP3/SL, Score %, ตัวนับถอยหลังหมดอายุสัญญาณ (Countdown), สวิตช์เปิด-ปิดโหมดเทรด, CORS Headers และคำสั่ง /dashboard ใน LINE",
+        "changed": "ย้ายการโหลดข้อมูลหลักเป็น Cache-First ลดการยิง yfinance ซ้ำซ้อน ป้องกัน HTTP 429 และ RAM เต็มบน Render Free Tier พร้อมคำนวณระดับ Entry/TP/SL ให้สัญญาณ S/R Breakout ด้วย",
+        "removed": "ไม่มี"
+    },
     {
         "version": "1.12.1-stocks-only-ram-opt",
         "date": "2026-11-30",
@@ -48,20 +55,6 @@ VERSION_HISTORY = [
         "added": "เชื่อมต่อฐานข้อมูลถาวร Google Sheets (ผ่าน GSHEET_WEBHOOK_URL + GSHEET_SECRET_KEY) ไม่ให้ Log หายตอน Render รีสตาร์ท",
         "changed": "อัปเกรด load_touch_logs/save_touch_log ให้ซิงค์กับ Google Sheets (มี Local Fallback) และคง time.sleep(45) กัน Render Boot Timeout",
         "removed": "ไม่มี"
-    },
-    {
-        "version": "1.9.0-discord-only-alerts-secure",
-        "date": "2026-11-30",
-        "added": "เพิ่ม VERSION_HISTORY + คำสั่ง /changelog, ใช้ hmac.compare_digest ตรวจ Passcode, ล็อกสิทธิ์ /upgrade และ /merge เข้มงวด",
-        "changed": "ย้ายการแจ้งเตือนอัตโนมัติ (SMC M15, แนวรับ-แนวต้าน, Breakout/Cut-Loss) ไปส่งเฉพาะ Discord เพื่อประหยัดโควตา LINE OA ฟรี",
-        "removed": "เอาการยิง LINE Push Message อัตโนมัติออกจาก Background Scanner (LINE จะตอบเฉพาะเมื่อผู้ใช้พิมพ์คำสั่งเท่านั้น)"
-    },
-    {
-        "version": "1.8.0-news-breakout-pro",
-        "date": "2026-11-30",
-        "added": "เพิ่มระบบดึงข่าวรายตัว + AI สรุปทิศทางข่าว (Cache 30 นาที), คำสั่ง /news, และระบบแจ้งเตือน Breakout / Cut-Loss (> 0.5 ATR)",
-        "changed": "ปรับการคำนวณแนวรับ-แนวต้านให้แยกแท่งก่อนหน้าเพื่อตรวจจับการทะลุแนวแม่นยำขึ้น",
-        "removed": "ไม่มี"
     }
 ]
 
@@ -80,9 +73,20 @@ SCAN_INTERVAL_SEC = int(os.getenv("SCAN_INTERVAL_SEC", "900"))
 DASHBOARD_PASSCODE = os.getenv("DASHBOARD_PASSCODE", "axion1234")
 GSHEET_WEBHOOK_URL = os.getenv("GSHEET_WEBHOOK_URL", "")
 GSHEET_SECRET_KEY = os.getenv("GSHEET_SECRET_KEY", "")
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://ai-bot-ag5s.onrender.com").rstrip("/")
+SIGNAL_LEAD_MIN = int(os.getenv("SIGNAL_LEAD_MIN", "15"))
 
 line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN) if LINE_CHANNEL_ACCESS_TOKEN else None
 handler = WebhookHandler(LINE_CHANNEL_SECRET) if LINE_CHANNEL_SECRET else None
+
+TH_TZ = datetime.timezone(datetime.timedelta(hours=7))
+
+def now_utc():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+def now_th_str(dt_utc=None):
+    d = (dt_utc or now_utc()).astimezone(TH_TZ)
+    return d.strftime("%d/%m/%Y %H:%M:%S")
 
 DEFAULT_WATCHLIST = [
     {"cmd": "/rklb", "symbol": "RKLB", "name": "Rocket Lab (RKLB)", "min_score": 75},
@@ -92,6 +96,16 @@ DEFAULT_WATCHLIST = [
 ]
 
 WATCHLIST_FILE = "watchlist_custom.json"
+SETTINGS_FILE = "axion_settings.json"
+LOG_FILE = "sr_touch_logs.json"
+
+DEFAULT_MODES = {
+    "smc_alerts": True,
+    "sr_alerts": True,
+    "ai_news": True,
+    "auto_scan": True,
+    "signal_lead_min": SIGNAL_LEAD_MIN
+}
 
 def load_watchlist():
     if os.path.exists(WATCHLIST_FILE):
@@ -111,17 +125,125 @@ def save_watchlist(items):
     except Exception as e:
         print(f"Watchlist save error: {e}")
 
+def load_trade_modes():
+    modes = dict(DEFAULT_MODES)
+    if os.path.exists(SETTINGS_FILE):
+        try:
+            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+                if isinstance(saved, dict):
+                    modes.update(saved)
+        except Exception:
+            pass
+    return modes
+
+def save_trade_modes(modes):
+    try:
+        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(modes, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"Settings save error: {e}")
+
 UNIVERSAL_WATCHLIST = load_watchlist()
+TRADE_MODES = load_trade_modes()
+
+# Cache-First Snapshot State (ป้องกัน yfinance 429 & ลด RAM บน Render Free Tier)
+STATE_LOCK = threading.Lock()
+SCAN_LOCK = threading.Lock()
+SNAPSHOT_STATE = {
+    "order_seq": 0,
+    "active_orders": [],      # สูงสุด 20 ออเดอร์ล่าสุด (SMC + S/R Breakout + Test)
+    "radar_items": [],        # ผลสแกน S/R + News + SMC Score ล่าสุด
+    "last_scan_ts": 0.0,
+    "last_scan_th": "ยังไม่ได้สแกน",
+    "scanning": False
+}
 
 last_universal_alert = {}
 last_sr_alert = {}
 NEWS_CACHE = {}  # {symbol: {"ts": float, "summary": str}}
-LOG_FILE = "sr_touch_logs.json"
+
+def record_snapshot_order(event_key, source, symbol, name, side, tag, score, entry, tp1, tp2, tp3, sl, trend, news, tf="M15", lead_min=None):
+    with STATE_LOCK:
+        for existing in SNAPSHOT_STATE["active_orders"]:
+            if existing.get("event_key") == event_key:
+                return existing
+
+        SNAPSHOT_STATE["order_seq"] += 1
+        order_no = SNAPSHOT_STATE["order_seq"]
+        created_dt = now_utc()
+        lm = int(lead_min if lead_min is not None else TRADE_MODES.get("signal_lead_min", SIGNAL_LEAD_MIN))
+        expires_dt = created_dt + datetime.timedelta(minutes=max(1, lm))
+
+        decimals = 4 if "=X" in symbol.upper() else 2
+        def _r(v):
+            return round(float(v), decimals) if v is not None else None
+
+        order = {
+            "order_no": order_no,
+            "event_key": event_key,
+            "source": source,
+            "symbol": symbol,
+            "name": name,
+            "tf": tf,
+            "side": str(side).upper(),
+            "verdict": str(side).upper(),
+            "tag": tag,
+            "score": int(score) if score is not None else 75,
+            "buy_pct": int(score) if str(side).upper() == "BUY" else max(0, 100 - int(score or 50)),
+            "sell_pct": int(score) if str(side).upper() == "SELL" else max(0, 100 - int(score or 50)),
+            "entry": _r(entry),
+            "take_profit_1": _r(tp1),
+            "take_profit_2": _r(tp2),
+            "take_profit_3": _r(tp3),
+            "stop_loss": _r(sl),
+            "trend": trend or "-",
+            "news": news or "-",
+            "created_at": created_dt.isoformat(),
+            "created_th": now_th_str(created_dt),
+            "expires_at_utc": expires_dt.isoformat(),
+            "lead_min": lm,
+            "active": True
+        }
+        SNAPSHOT_STATE["active_orders"].insert(0, order)
+        SNAPSHOT_STATE["active_orders"] = SNAPSHOT_STATE["active_orders"][:20]
+        return order
+
+def build_snapshot_payload():
+    now_dt = now_utc()
+    with STATE_LOCK:
+        orders_out = []
+        for o in SNAPSHOT_STATE["active_orders"]:
+            item = dict(o)
+            try:
+                exp_dt = datetime.datetime.fromisoformat(item["expires_at_utc"])
+                item["active"] = now_dt < exp_dt
+            except Exception:
+                item["active"] = False
+            orders_out.append(item)
+
+        return {
+            "allowed": True,
+            "version": MODEL_VERSION,
+            "server_time_utc": now_dt.isoformat(),
+            "server_time_th": now_th_str(now_dt),
+            "last_scan_th": SNAPSHOT_STATE["last_scan_th"],
+            "last_scan_ts": SNAPSHOT_STATE["last_scan_ts"],
+            "scanning": SNAPSHOT_STATE["scanning"],
+            "trade_modes": dict(TRADE_MODES),
+            "watchlist": list(UNIVERSAL_WATCHLIST),
+            "active_orders": orders_out,
+            "radar_items": list(SNAPSHOT_STATE["radar_items"]),
+            "changelog": VERSION_HISTORY[:5]
+        }
 
 # ==========================================
 # 2. ระบบดึงข่าวรายตัว & AI วิเคราะห์ทิศทางข่าว
 # ==========================================
 def fetch_asset_news_sentiment(symbol, name):
+    if not TRADE_MODES.get("ai_news", True):
+        return "⚪ ปิดการดึงข่าว AI ชั่วคราว"
+
     now = time.time()
     cached = NEWS_CACHE.get(symbol)
     if cached and (now - cached["ts"]) < 1800:  # Cache 30 นาที
@@ -292,12 +414,26 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d", include_n
 
         status = "ปกติ (กลางกรอบ)"
         alert_type = None
+        alert_side = None
+        alert_tag = None
+        alert_score = 72
+        sl_lvl = tp1_lvl = tp2_lvl = tp3_lvl = None
         alert_triggered = False
-        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        now_str = now_utc().astimezone(TH_TZ).strftime("%Y-%m-%d %H:%M")
+
+        risk_unit = max(atr * 1.2, current_price * 0.002)
 
         if current_price < nearest_sup - (atr * 0.5):
             status = "🚨 BREAKDOWN / CUT-LOSS (หลุดแนวรับ)"
             alert_type = "BREAKDOWN (หลุดแนวรับ/Cut-Loss)"
+            alert_side = "SELL"
+            alert_tag = "[BREAKDOWN]"
+            alert_score = min(92, 76 + sup_touches * 3)
+            sl_lvl = nearest_sup + atr * 0.5
+            r_dist = max(sl_lvl - current_price, risk_unit)
+            tp1_lvl = current_price - r_dist * 1.2
+            tp2_lvl = current_price - r_dist * 2.2
+            tp3_lvl = current_price - r_dist * 3.0
             alert_triggered = True
             save_touch_log({
                 "timestamp": now_str, "bar_time": bar_time, "symbol": symbol, "name": name,
@@ -307,6 +443,14 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d", include_n
         elif current_price > nearest_res + (atr * 0.5):
             status = "🚀 BREAKOUT (ทะลุแนวต้าน)"
             alert_type = "BREAKOUT (ทะลุแนวต้าน)"
+            alert_side = "BUY"
+            alert_tag = "[BREAKOUT]"
+            alert_score = min(92, 76 + res_touches * 3)
+            sl_lvl = nearest_res - atr * 0.5
+            r_dist = max(current_price - sl_lvl, risk_unit)
+            tp1_lvl = current_price + r_dist * 1.2
+            tp2_lvl = current_price + r_dist * 2.2
+            tp3_lvl = current_price + r_dist * 3.0
             alert_triggered = True
             save_touch_log({
                 "timestamp": now_str, "bar_time": bar_time, "symbol": symbol, "name": name,
@@ -316,6 +460,14 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d", include_n
         elif abs(current_price - nearest_sup) <= (atr * 0.5):
             status = f"🟢 ใกล้แนวรับ (ชนครั้งที่ {sup_touches})"
             alert_type = "SUPPORT (แนวรับ)"
+            alert_side = "BUY"
+            alert_tag = f"[SUP {sup_touches}x]"
+            alert_score = min(88, 70 + sup_touches * 3)
+            sl_lvl = nearest_sup - atr * 0.8
+            r_dist = max(current_price - sl_lvl, risk_unit)
+            tp1_lvl = current_price + r_dist * 1.2
+            tp2_lvl = max(nearest_res, current_price + r_dist * 2.0)
+            tp3_lvl = current_price + r_dist * 3.0
             alert_triggered = True
             save_touch_log({
                 "timestamp": now_str, "bar_time": bar_time, "symbol": symbol, "name": name,
@@ -325,6 +477,14 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d", include_n
         elif abs(nearest_res - current_price) <= (atr * 0.5):
             status = f"🔴 ใกล้แนวต้าน (ชนครั้งที่ {res_touches})"
             alert_type = "RESISTANCE (แนวต้าน)"
+            alert_side = "SELL"
+            alert_tag = f"[RES {res_touches}x]"
+            alert_score = min(88, 70 + res_touches * 3)
+            sl_lvl = nearest_res + atr * 0.8
+            r_dist = max(sl_lvl - current_price, risk_unit)
+            tp1_lvl = current_price - r_dist * 1.2
+            tp2_lvl = min(nearest_sup, current_price - r_dist * 2.0)
+            tp3_lvl = current_price - r_dist * 3.0
             alert_triggered = True
             save_touch_log({
                 "timestamp": now_str, "bar_time": bar_time, "symbol": symbol, "name": name,
@@ -333,19 +493,27 @@ def scan_support_resistance(symbol, name, interval="15m", period="5d", include_n
             })
 
         news_sentiment = fetch_asset_news_sentiment(symbol, name) if include_news else "-"
+        decimals = 4 if "=X" in symbol.upper() else 2
 
         return {
             "symbol": symbol,
             "name": name,
-            "price": round(current_price, 4),
-            "support": round(nearest_sup, 4),
-            "resistance": round(nearest_res, 4),
+            "price": round(current_price, decimals),
+            "support": round(nearest_sup, decimals),
+            "resistance": round(nearest_res, decimals),
             "sup_touches": sup_touches,
             "res_touches": res_touches,
             "dist_sup_pct": round(dist_sup_pct, 2),
             "dist_res_pct": round(dist_res_pct, 2),
             "status": status,
             "alert_type": alert_type,
+            "alert_side": alert_side,
+            "alert_tag": alert_tag,
+            "alert_score": alert_score,
+            "sl": round(sl_lvl, decimals) if sl_lvl is not None else None,
+            "tp1": round(tp1_lvl, decimals) if tp1_lvl is not None else None,
+            "tp2": round(tp2_lvl, decimals) if tp2_lvl is not None else None,
+            "tp3": round(tp3_lvl, decimals) if tp3_lvl is not None else None,
             "alert": alert_triggered,
             "news": news_sentiment,
             "bar_time": bar_time
@@ -636,7 +804,7 @@ def analyze_universal_smc_m15(symbol="RKLB", interval="15m", min_score=75):
         gc.collect()
 
 # ==========================================
-# 5. ระบบแจ้งเตือนอัตโนมัติ (ส่งเข้า DISCORD เท่านั้น เพื่อประหยัดโควตา LINE ฟรี)
+# 5. ระบบแจ้งเตือนอัตโนมัติ (Discord + Cache Snapshot สำหรับ Web & Chrome Extension)
 # ==========================================
 def send_discord_alert(text_msg):
     if not DISCORD_WEBHOOK_URL:
@@ -646,51 +814,98 @@ def send_discord_alert(text_msg):
     except Exception as e:
         print(f"Discord alert error: {e}")
 
-def scan_universal_and_notify_all():
+def scan_universal_and_notify_all(notify_discord=True):
+    if not SCAN_LOCK.acquire(blocking=False):
+        return []
+
     results = []
-    for item in list(UNIVERSAL_WATCHLIST):
-        sym = item["symbol"]
-        res = analyze_universal_smc_m15(sym, interval="15m", min_score=item.get("min_score", 75))
-        if res and res.get("signal"):
-            sig = res["signal"]
-            if sig["bar_time"] != last_universal_alert.get(sym):
-                last_universal_alert[sym] = sig["bar_time"]
-                icon = "🟢" if sig["type"] == "BUY" else "🔴"
-                fmt = ",.4f" if "=X" in sym else ",.2f"
-                news_txt = fetch_asset_news_sentiment(sym, item["name"])
+    radar_cache = []
+    with STATE_LOCK:
+        SNAPSHOT_STATE["scanning"] = True
 
-                discord_msg = (
-                    f"{icon} **[AXION V5.0 • {item['name']} M15 {sig['type']} {sig['tag']} | SCORE {sig['score']}%]**\n"
-                    f"• มหภาค: {res['trend']}\n"
-                    f"• ข่าว AI: {news_txt}\n"
-                    f"• Entry: `{sig['entry']:{fmt}}` | SL: `{sig['sl']:{fmt}}`\n"
-                    f"• TP1: `{sig['tp1']:{fmt}}` | TP2: `{sig['tp2']:{fmt}}` | TP3: `{sig['tp3']:{fmt}}`"
-                )
-                send_discord_alert(discord_msg)
-            results.append(res)
+    try:
+        smc_on = TRADE_MODES.get("smc_alerts", True)
+        sr_on = TRADE_MODES.get("sr_alerts", True)
+        news_on = TRADE_MODES.get("ai_news", True)
 
-        sr = scan_support_resistance(sym, item["name"], interval="15m", period="5d", include_news=True)
-        if sr and sr.get("alert"):
-            alert_key = f"{sr['bar_time']}_{sr['alert_type']}"
-            if last_sr_alert.get(sym) != alert_key:
-                last_sr_alert[sym] = alert_key
-                sr_msg = (
-                    f"📡 **[AXION S/R & BREAKOUT ALERT]**\n"
-                    f"• สินทรัพย์: **{item['name']}** (`{sr['price']}`)\n"
-                    f"• สถานะ: {sr['status']}\n"
-                    f"• แนวรับ: `{sr['support']}` ({sr['sup_touches']}x) | แนวต้าน: `{sr['resistance']}` ({sr['res_touches']}x)\n"
-                    f"• ข่าว AI: {sr['news']}"
+        for item in list(UNIVERSAL_WATCHLIST):
+            sym = item["symbol"]
+            res = analyze_universal_smc_m15(sym, interval="15m", min_score=item.get("min_score", 75))
+            sr = scan_support_resistance(sym, item["name"], interval="15m", period="5d", include_news=news_on)
+
+            if sr:
+                if res:
+                    sr["buy_score"] = res.get("buy_score", 0)
+                    sr["sell_score"] = res.get("sell_score", 0)
+                    sr["trend"] = res.get("trend", "-")
+                radar_cache.append(sr)
+
+            if smc_on and res and res.get("signal"):
+                sig = res["signal"]
+                news_txt = sr["news"] if sr else fetch_asset_news_sentiment(sym, item["name"])
+                ev_key = f"SMC_{sym}_{sig['bar_time']}_{sig['type']}"
+                order = record_snapshot_order(
+                    event_key=ev_key, source="SMC M15", symbol=sym, name=item["name"],
+                    side=sig["type"], tag=sig["tag"], score=sig["score"],
+                    entry=sig["entry"], tp1=sig["tp1"], tp2=sig["tp2"], tp3=sig["tp3"], sl=sig["sl"],
+                    trend=res["trend"], news=news_txt, tf="M15"
                 )
-                send_discord_alert(sr_msg)
+                if notify_discord and sig["bar_time"] != last_universal_alert.get(sym):
+                    last_universal_alert[sym] = sig["bar_time"]
+                    icon = "🟢" if sig["type"] == "BUY" else "🔴"
+                    fmt = ",.4f" if "=X" in sym else ",.2f"
+                    discord_msg = (
+                        f"{icon} **[AXION #{order['order_no']} • {item['name']} M15 {sig['type']} {sig['tag']} | SCORE {sig['score']}%]**\n"
+                        f"• มหภาค: {res['trend']}\n"
+                        f"• ข่าว AI: {news_txt}\n"
+                        f"• Entry: `{sig['entry']:{fmt}}` | SL: `{sig['sl']:{fmt}}`\n"
+                        f"• TP1: `{sig['tp1']:{fmt}}` | TP2: `{sig['tp2']:{fmt}}` | TP3: `{sig['tp3']:{fmt}}`"
+                    )
+                    send_discord_alert(discord_msg)
+                results.append(res)
+
+            if sr_on and sr and sr.get("alert") and sr.get("alert_side"):
+                alert_key = f"SR_{sym}_{sr['bar_time']}_{sr['alert_type']}"
+                order = record_snapshot_order(
+                    event_key=alert_key, source="S/R RADAR", symbol=sym, name=item["name"],
+                    side=sr["alert_side"], tag=sr.get("alert_tag") or "[S/R]",
+                    score=sr.get("alert_score", 75),
+                    entry=sr["price"], tp1=sr.get("tp1"), tp2=sr.get("tp2"), tp3=sr.get("tp3"), sl=sr.get("sl"),
+                    trend=sr.get("trend", sr["status"]), news=sr["news"], tf="M15"
+                )
+                if notify_discord and last_sr_alert.get(sym) != alert_key:
+                    last_sr_alert[sym] = alert_key
+                    sr_msg = (
+                        f"📡 **[AXION #{order['order_no']} S/R & BREAKOUT ALERT]**\n"
+                        f"• สินทรัพย์: **{item['name']}** (`{sr['price']}`)\n"
+                        f"• สถานะ: {sr['status']}\n"
+                        f"• ทิศทาง: **{sr['alert_side']}** | TP1: `{sr.get('tp1')}` | SL: `{sr.get('sl')}`\n"
+                        f"• แนวรับ: `{sr['support']}` ({sr['sup_touches']}x) | แนวต้าน: `{sr['resistance']}` ({sr['res_touches']}x)\n"
+                        f"• ข่าว AI: {sr['news']}"
+                    )
+                    send_discord_alert(sr_msg)
+            gc.collect()
+
+        with STATE_LOCK:
+            if radar_cache:
+                SNAPSHOT_STATE["radar_items"] = radar_cache
+            SNAPSHOT_STATE["last_scan_ts"] = time.time()
+            SNAPSHOT_STATE["last_scan_th"] = now_th_str()
+    finally:
+        with STATE_LOCK:
+            SNAPSHOT_STATE["scanning"] = False
+        SCAN_LOCK.release()
         gc.collect()
+
     return results
 
 def background_scanner_loop():
     time.sleep(45)  # รอให้ Render บูตเสร็จและผ่าน Health Check ก่อนเริ่มสแกน
     while True:
         try:
-            print(f"[{time.strftime('%H:%M:%S')}] Running Axion V5.0 Universal & S/R Scan (Discord Only)...")
-            scan_universal_and_notify_all()
+            if TRADE_MODES.get("auto_scan", True):
+                print(f"[{time.strftime('%H:%M:%S')}] Running Axion v1.13.0 Cache-First Scan (Discord + Snapshot)...")
+                scan_universal_and_notify_all(notify_discord=True)
         except Exception as e:
             print(f"Background scan error: {e}")
         finally:
@@ -698,13 +913,21 @@ def background_scanner_loop():
         time.sleep(SCAN_INTERVAL_SEC)
 
 # ==========================================
-# 6. Flask Routes & Security & Dashboard API
+# 6. Flask Routes, CORS, Security & Snapshot API
 # ==========================================
+@app.after_request
+def add_cors_headers(response):
+    if request.path.startswith("/api/"):
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Passcode"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+    return response
+
 def check_passcode():
-    provided = request.headers.get("X-Passcode", "")
+    provided = request.headers.get("X-Passcode", "") or request.args.get("key", "")
     if not provided or not DASHBOARD_PASSCODE:
         return False
-    return hmac.compare_digest(provided, DASHBOARD_PASSCODE)
+    return hmac.compare_digest(str(provided), str(DASHBOARD_PASSCODE))
 
 def is_authorized_owner(uid):
     if not LINE_USER_ID or not uid:
@@ -719,14 +942,103 @@ def health_check():
 def dashboard_page():
     return render_template("dashboard.html")
 
-@app.route("/api/auth", methods=["GET"])
+@app.route("/api/auth", methods=["GET", "POST", "OPTIONS"])
 def api_auth():
+    if request.method == "OPTIONS":
+        return "", 204
     if not check_passcode():
-        return jsonify({"error": "Unauthorized"}), 401
-    return jsonify({"ok": True, "version": MODEL_VERSION, "changelog": VERSION_HISTORY[:5]}), 200
+        return jsonify({"allowed": False, "error": "Unauthorized", "message": "รหัสผ่านไม่ถูกต้อง"}), 401
+    return jsonify({"allowed": True, "ok": True, "version": MODEL_VERSION, "changelog": VERSION_HISTORY[:5]}), 200
 
-@app.route("/api/watchlist", methods=["GET", "POST", "DELETE"])
+@app.route("/api/snapshot", methods=["GET", "OPTIONS"])
+def api_snapshot():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not check_passcode():
+        return jsonify({"allowed": False, "error": "Unauthorized", "message": "รหัสผ่านไม่ถูกต้อง"}), 401
+
+    # ถ้าเพิ่งบูตและยังไม่มี Cache ให้สั่งสแกนเบื้องหลังทันทีโดยไม่บล็อก Response
+    with STATE_LOCK:
+        need_boot_scan = (len(SNAPSHOT_STATE["radar_items"]) == 0 and not SNAPSHOT_STATE["scanning"])
+    if need_boot_scan:
+        threading.Thread(target=scan_universal_and_notify_all, kwargs={"notify_discord": False}, daemon=True).start()
+
+    return jsonify(build_snapshot_payload()), 200
+
+@app.route("/api/settings", methods=["GET", "POST", "OPTIONS"])
+def api_settings():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not check_passcode():
+        return jsonify({"allowed": False, "error": "Unauthorized"}), 401
+
+    if request.method == "POST":
+        body = request.json or {}
+        for k in ["smc_alerts", "sr_alerts", "ai_news", "auto_scan"]:
+            if k in body:
+                TRADE_MODES[k] = bool(body[k])
+        if "signal_lead_min" in body:
+            try:
+                val = int(body["signal_lead_min"])
+                if 1 <= val <= 120:
+                    TRADE_MODES["signal_lead_min"] = val
+            except Exception:
+                pass
+        save_trade_modes(TRADE_MODES)
+
+    return jsonify({"ok": True, "trade_modes": dict(TRADE_MODES)}), 200
+
+@app.route("/api/force-scan", methods=["POST", "OPTIONS"])
+def api_force_scan():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not check_passcode():
+        return jsonify({"allowed": False, "error": "Unauthorized"}), 401
+    scan_universal_and_notify_all(notify_discord=True)
+    return jsonify(build_snapshot_payload()), 200
+
+@app.route("/api/test-alert", methods=["POST", "OPTIONS"])
+def api_test_alert():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not check_passcode():
+        return jsonify({"allowed": False, "error": "Unauthorized"}), 401
+
+    body = request.json or {}
+    side = str(body.get("side", "BUY")).upper()
+    if side not in ("BUY", "SELL"):
+        side = "BUY"
+    first_item = UNIVERSAL_WATCHLIST[0] if UNIVERSAL_WATCHLIST else {"symbol": "RKLB", "name": "Rocket Lab (RKLB)"}
+    sym = first_item["symbol"]
+    name = first_item["name"]
+
+    base_price = 25.00
+    with STATE_LOCK:
+        for r in SNAPSHOT_STATE["radar_items"]:
+            if r.get("symbol") == sym and r.get("price"):
+                base_price = float(r["price"])
+                break
+
+    step = max(base_price * 0.01, 0.25)
+    if side == "BUY":
+        sl, tp1, tp2, tp3 = base_price - step, base_price + step * 1.5, base_price + step * 2.5, base_price + step * 3.5
+    else:
+        sl, tp1, tp2, tp3 = base_price + step, base_price - step * 1.5, base_price - step * 2.5, base_price - step * 3.5
+
+    ev_key = f"TEST_{sym}_{int(time.time())}_{side}"
+    order = record_snapshot_order(
+        event_key=ev_key, source="TEST ALERT", symbol=sym, name=name,
+        side=side, tag="[TEST]", score=88,
+        entry=base_price, tp1=tp1, tp2=tp2, tp3=tp3, sl=sl,
+        trend="H1 ทดสอบระบบแจ้งเตือน", news="🟢 ทดสอบระบบเสียง + ป๊อปอัป + นับถอยหลัง",
+        tf="M15", lead_min=2
+    )
+    return jsonify({"ok": True, "message": f"✅ ส่งออเดอร์ทดสอบ #{order['order_no']} ({side} {sym}) แล้ว", "order": order}), 200
+
+@app.route("/api/watchlist", methods=["GET", "POST", "DELETE", "OPTIONS"])
 def api_watchlist():
+    if request.method == "OPTIONS":
+        return "", 204
     if not check_passcode():
         return jsonify({"error": "Unauthorized"}), 401
 
@@ -755,26 +1067,36 @@ def api_watchlist():
         save_watchlist(UNIVERSAL_WATCHLIST)
         return jsonify({"message": f"🗑️ ลบ {symbol} ออกจาก Watchlist แล้ว", "watchlist": UNIVERSAL_WATCHLIST}), 200
 
-@app.route("/api/sr-radar", methods=["GET"])
+@app.route("/api/sr-radar", methods=["GET", "OPTIONS"])
 def api_sr_radar():
+    if request.method == "OPTIONS":
+        return "", 204
     if not check_passcode():
         return jsonify({"error": "Unauthorized"}), 401
-    items = []
-    for w in list(UNIVERSAL_WATCHLIST):
-        r = scan_support_resistance(w["symbol"], w["name"], interval="15m", period="5d", include_news=True)
-        if r:
-            items.append(r)
-    gc.collect()
-    return jsonify({"version": MODEL_VERSION, "items": items}), 200
+    force_fresh = request.args.get("fresh", "0") == "1"
+    with STATE_LOCK:
+        cached_items = list(SNAPSHOT_STATE["radar_items"])
+        cache_age = time.time() - SNAPSHOT_STATE["last_scan_ts"]
 
-@app.route("/api/sr-logs", methods=["GET"])
+    if not force_fresh and cached_items and cache_age < 600:
+        return jsonify({"version": MODEL_VERSION, "items": cached_items, "cached": True}), 200
+
+    scan_universal_and_notify_all(notify_discord=False)
+    with STATE_LOCK:
+        return jsonify({"version": MODEL_VERSION, "items": list(SNAPSHOT_STATE["radar_items"]), "cached": False}), 200
+
+@app.route("/api/sr-logs", methods=["GET", "OPTIONS"])
 def api_sr_logs():
+    if request.method == "OPTIONS":
+        return "", 204
     if not check_passcode():
         return jsonify({"error": "Unauthorized"}), 401
     return jsonify({"logs": load_touch_logs()}), 200
 
-@app.route("/api/upgrade", methods=["POST"])
+@app.route("/api/upgrade", methods=["POST", "OPTIONS"])
 def api_upgrade():
+    if request.method == "OPTIONS":
+        return "", 204
     if not check_passcode():
         return jsonify({"error": "Unauthorized"}), 401
     detail = (request.json or {}).get("detail", "").strip()
@@ -787,8 +1109,10 @@ def api_upgrade():
         return jsonify({"message": f"✅ ส่งคำสั่งสำเร็จ (Issue #{r.json().get('number')})"}), 200
     return jsonify({"message": f"❌ GitHub Error (Status {r.status_code})"}), 500
 
-@app.route("/api/merge", methods=["POST"])
+@app.route("/api/merge", methods=["POST", "OPTIONS"])
 def api_merge():
+    if request.method == "OPTIONS":
+        return "", 204
     if not check_passcode():
         return jsonify({"error": "Unauthorized"}), 401
     pr_num = str((request.json or {}).get("pr_number", "")).strip()
@@ -804,7 +1128,7 @@ def api_merge():
 def manual_trigger_scan():
     if not check_passcode():
         return jsonify({"error": "Unauthorized"}), 401
-    res = scan_universal_and_notify_all()
+    res = scan_universal_and_notify_all(notify_discord=True)
     return {"status": "ok", "version": MODEL_VERSION, "signals_found": len(res)}, 200
 
 @app.route("/callback", methods=["POST"])
@@ -865,6 +1189,10 @@ if handler:
 
         if text_lower == "/ping":
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text="pong 🏓"))
+            return
+
+        if text_lower in ["/dashboard", "dashboard"]:
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"🌐 เปิด Axion Web Dashboard:\n{PUBLIC_BASE_URL}/dashboard"))
             return
 
         if text_lower == "/version":
@@ -1016,6 +1344,7 @@ if handler:
             cmds = ", ".join([i["cmd"] for i in UNIVERSAL_WATCHLIST])
             help_txt = (
                 f"🤖 AXION QUANT CORE ({MODEL_VERSION})\n"
+                "• /dashboard — ลิงก์เปิด Web Dashboard\n"
                 "• /version — เช็กเวอร์ชันปัจจุบันและสิ่งที่แก้ล่าสุด\n"
                 "• /changelog — ดูประวัติการแก้ไขทุกเวอร์ชัน\n"
                 "• /news — สรุปทิศทางข่าว AI ทุกตัว\n"
@@ -1029,8 +1358,9 @@ if handler:
             )
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text=help_txt))
 
-scanner_thread = threading.Thread(target=background_scanner_loop, daemon=True)
-scanner_thread.start()
+if os.getenv("AXION_DISABLE_BG", "0") != "1":
+    scanner_thread = threading.Thread(target=background_scanner_loop, daemon=True)
+    scanner_thread.start()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
