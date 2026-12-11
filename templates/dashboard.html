@@ -1,26 +1,26 @@
 <!-- ==========================================
   File: templates/dashboard.html
-  UI Version: 1.12.0-watchlist-ui
+  UI Version: 1.13.0-snapshot-chrome-ui
   Changelog:
+    - v1.13.0-snapshot-chrome-ui (2026-12-11):
+      * Added: โซน Active Signal Order Cards (#Order, BUY น้ำเงิน / SELL แดงตัวใหญ่,
+        Entry/TP1/TP2/TP3/SL, Score %, ตัวนับถอยหลัง Countdown ทุก 1 วินาที),
+        ระบบแจ้งเตือนเสียง (Web Audio API) + Browser Notification + Fingerprint กันเด้งซ้ำ,
+        สวิตช์เปิด-ปิดโหมดเทรด (/api/settings), ปุ่มทดสอบแจ้งเตือน (/api/test-alert),
+        ปุ่มดูประวัติเวอร์ชัน (Changelog Modal) และ Auto-Refresh จาก Cache-First /api/snapshot ทุก 15 วินาที
+      * Changed: ปรับการโหลดหน้าเว็บให้ดึงจาก /api/snapshot (ไม่ยิง yfinance ซ้ำซ้อน) และเพิ่มคอลัมน์ SMC Score บนตาราง Radar
+      * Removed: ไม่มี
     - v1.12.0-watchlist-ui (2026-11-30):
       * Added: โซนจัดการ Watchlist (ปุ่ม ➕ เพิ่ม Watchlist และปุ่มลบรายตัว) เชื่อมต่อ /api/watchlist แบบเรียลไทม์
-      * Changed: โหลดรายการ Watchlist พร้อมกับ Radar และ Logs ในฟังก์ชัน loadData()
-      * Removed: ไม่มี
     - v1.11.0-analytics-pro (2026-11-30):
       * Added: แถบสรุปสถิติ (Analytics Bar) 4 การ์ด และฟังก์ชัน formatLogTime() ย่อรูปแบบวัน-เวลา
-      * Changed: ปรับการแสดงผลวัน-เวลาในตารางประวัติให้กระชับขึ้น
-      * Removed: ไม่มี
-    - v1.10.1-ui-versioned (2026-11-30):
-      * Added: ฝังบล็อกประวัติเวอร์ชัน (Changelog) และแสดง UI Version คู่กับ Backend Version
-      * Changed: ปรับโครงสร้าง Header
-      * Removed: ไม่มี
 ========================================== -->
 <!DOCTYPE html>
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Axion Quant Core — Web Dashboard</title>
+  <title>Axion Quant Core — Web Dashboard v1.13.0</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
@@ -28,8 +28,11 @@
   <!-- หน้าจอล็อกอินด้วย Passcode -->
   <div id="loginBox" class="flex items-center justify-center min-h-screen p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-xl">
-      <h1 class="text-xl font-bold text-emerald-400 mb-1">AXION QUANT CORE</h1>
-      <p class="text-xs text-slate-400 mb-4">กรุณาใส่รหัสผ่านผู้ดูแลระบบเพื่อเข้าใช้งาน</p>
+      <div class="flex items-center gap-2 mb-1">
+        <span class="inline-block w-3 h-3 rounded-full bg-emerald-400"></span>
+        <h1 class="text-xl font-bold text-emerald-400">AXION QUANT CORE</h1>
+      </div>
+      <p class="text-xs text-slate-400 mb-4">กรุณาใส่รหัสผ่านผู้ดูแลระบบเพื่อเข้าใช้งาน (v1.13.0)</p>
       <input id="passcodeInput" type="password" autocomplete="current-password" placeholder="Admin Passcode"
         onkeydown="if(event.key==='Enter') login()"
         class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:border-emerald-500" />
@@ -41,29 +44,69 @@
   </div>
 
   <!-- หน้าหลัก Dashboard -->
-  <div id="mainApp" class="hidden max-w-6xl mx-auto p-4 space-y-6">
+  <div id="mainApp" class="hidden max-w-6xl mx-auto p-4 space-y-5">
     <!-- Header -->
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
       <div>
-        <h1 class="text-2xl font-bold text-emerald-400">AXION QUANT DASHBOARD</h1>
-        <p class="text-xs text-slate-400">
+        <div class="flex items-center gap-2">
+          <h1 class="text-2xl font-bold text-emerald-400">AXION QUANT DASHBOARD</h1>
+          <span id="livePulse" class="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-700/60 px-2 py-0.5 rounded-full">LIVE CACHE</span>
+        </div>
+        <p class="text-xs text-slate-400 mt-1">
           Backend: <span id="sysVersion" class="text-slate-200 font-mono">-</span> |
           UI: <span id="uiVersion" class="text-sky-300 font-mono">-</span> |
-          DB: <span class="text-emerald-400">Google Sheets</span> |
-          Alert: <span class="text-indigo-400">Discord Only</span>
+          เวลาไทย: <span id="serverClock" class="text-amber-300 font-mono">-</span> |
+          สแกนล่าสุด: <span id="lastScanTime" class="text-slate-300 font-mono">-</span>
         </p>
       </div>
-      <div class="flex gap-2">
-        <button id="scanBtn" onclick="loadData()" class="bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-4 py-2 rounded-lg text-xs font-semibold">
-          🔄 สแกนทันที (Force Scan)
+      <div class="flex flex-wrap gap-2">
+        <button id="soundBtn" onclick="toggleSound()" class="bg-emerald-700 hover:bg-emerald-600 px-3 py-2 rounded-lg text-xs font-semibold">
+          🔊 เสียงแจ้งเตือน: เปิด
         </button>
-        <button onclick="logout()" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs">
-          ออกจากระบบ
+        <button id="testAlertBtn" onclick="sendTestAlert()" class="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 px-3 py-2 rounded-lg text-xs font-semibold">
+          🔔 ทดสอบแจ้งเตือน
+        </button>
+        <button id="scanBtn" onclick="forceScan()" class="bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-3 py-2 rounded-lg text-xs font-semibold">
+          🔄 สแกนสด (Force Scan)
+        </button>
+        <button onclick="openChangelog()" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs">
+          📜 Changelog
+        </button>
+        <button onclick="logout()" class="bg-slate-800 hover:bg-rose-900/70 px-3 py-2 rounded-lg text-xs">
+          ออก
         </button>
       </div>
     </div>
 
-    <!-- โซน 0: แถบสรุปสถิติ (Analytics Bar) -->
+    <!-- แบนเนอร์แจ้งเตือนล่าสุด -->
+    <div id="toastBar" class="hidden bg-emerald-950/90 border border-emerald-500/60 rounded-xl p-3 text-xs text-emerald-100 flex items-center justify-between gap-2">
+      <span id="toastText"></span>
+      <button onclick="document.getElementById('toastBar').classList.add('hidden')" class="text-emerald-300 hover:text-white font-bold px-2">×</button>
+    </div>
+
+    <!-- โซน 0: Active Signal Orders (สไตล์ SIG Aurum + Countdown + TP/SL + Score %) -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-bold text-amber-400">⚡ Axion AI · ออเดอร์ & สัญญาณล่าสุด (Live Countdown)</h2>
+          <span id="activeOrderCount" class="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full">0 รายการ</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <button id="modeSmcBtn" onclick="toggleMode('smc_alerts')" class="px-2.5 py-1 rounded-md border text-xs font-semibold">SMC M15: -</button>
+          <button id="modeSrBtn" onclick="toggleMode('sr_alerts')" class="px-2.5 py-1 rounded-md border text-xs font-semibold">S/R Alert: -</button>
+          <button id="modeNewsBtn" onclick="toggleMode('ai_news')" class="px-2.5 py-1 rounded-md border text-xs font-semibold">AI News: -</button>
+          <button id="modeAutoBtn" onclick="toggleMode('auto_scan')" class="px-2.5 py-1 rounded-md border text-xs font-semibold">Auto Scan: -</button>
+        </div>
+      </div>
+
+      <div id="ordersGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div class="col-span-full text-center text-xs text-slate-500 py-5 border border-dashed border-slate-800 rounded-xl">
+          ยังไม่มีสัญญาณออเดอร์ในรอบล่าสุด — ระบบจะอัปเดตอัตโนมัติทุก 15 วินาที (หรือกด "🔔 ทดสอบแจ้งเตือน")
+        </div>
+      </div>
+    </div>
+
+    <!-- โซน 1: แถบสรุปสถิติ (Analytics Bar) -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
         <p class="text-[11px] text-slate-400">เหตุการณ์ทั้งหมด (Google Sheets)</p>
@@ -95,12 +138,12 @@
       </div>
     </div>
 
-    <!-- โซน 1: จัดการ Watchlist (เพิ่ม / ลบ หุ้น) -->
+    <!-- โซน 2: จัดการ Watchlist (เพิ่ม / ลบ หุ้น) -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
       <h2 class="text-sm font-bold text-emerald-400">📋 จัดการ Watchlist (เพิ่ม / ลบ สินทรัพย์)</h2>
       <div class="flex flex-col sm:flex-row gap-2">
-        <input id="wlSymbol" type="text" placeholder="Symbol (เช่น NVDA, AAPL, PTT.BK)"
-          class="w-full sm:w-52 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm uppercase focus:outline-none focus:border-emerald-400" />
+        <input id="wlSymbol" type="text" placeholder="Symbol (เช่น NVDA, AAPL, GC=F, PTT.BK)"
+          class="w-full sm:w-56 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm uppercase focus:outline-none focus:border-emerald-400" />
         <input id="wlName" type="text" placeholder="ชื่อแสดงผล (ไม่บังคับ เช่น NVIDIA)"
           class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-400" />
         <button onclick="addWatchlist()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-lg text-sm">
@@ -111,30 +154,10 @@
       <div id="wlChips" class="flex flex-wrap gap-2 pt-1"></div>
     </div>
 
-    <!-- โซน 2: One-Command Upgrade & Merge -->
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-      <h2 class="text-sm font-bold text-amber-400">⚡ One-Command Upgrade (สั่งแก้โค้ด / เพิ่มฟีเจอร์ด้วยคำสั่งเดียว)</h2>
-      <div class="flex flex-col sm:flex-row gap-2">
-        <input id="upgradeInput" type="text" placeholder="พิมพ์สิ่งที่ต้องการอัปเกรด เช่น เพิ่มฟีเจอร์..."
-          class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-400" />
-        <button onclick="sendUpgrade()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">
-          ส่งคำสั่งอัปเกรด
-        </button>
-      </div>
-      <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-800">
-        <input id="mergeInput" type="number" placeholder="เลข PR ที่ต้องการอนุมัติ (เช่น 12)"
-          class="w-full sm:w-64 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-400" />
-        <button onclick="sendMerge()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-lg text-sm">
-          ✅ อนุมัติและ Merge PR
-        </button>
-      </div>
-      <p id="cmdResult" class="text-xs text-slate-300"></p>
-    </div>
-
-    <!-- โซน 3: Live S/R Radar + Breakout + AI News -->
+    <!-- โซน 3: Live S/R Radar + SMC Score + AI News -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <h2 class="text-sm font-bold text-sky-400">📡 Live S/R Radar, Breakout & AI News (M15)</h2>
+        <h2 class="text-sm font-bold text-sky-400">📡 Live S/R Radar, SMC Score & AI News (Cache-First M15)</h2>
         <span id="lastUpdated" class="text-[11px] text-slate-500"></span>
       </div>
       <div class="overflow-x-auto">
@@ -145,12 +168,13 @@
               <th class="py-2 pr-3">ราคาล่าสุด</th>
               <th class="py-2 pr-3">แนวรับ (ชน)</th>
               <th class="py-2 pr-3">แนวต้าน (ชน)</th>
+              <th class="py-2 pr-3">SMC B/S</th>
               <th class="py-2 pr-3">สถานะ / Breakout</th>
               <th class="py-2">ทิศทางข่าว (AI News)</th>
             </tr>
           </thead>
           <tbody id="radarBody" class="divide-y divide-slate-800/60">
-            <tr><td colspan="6" class="py-4 text-center text-slate-500">กำลังโหลดข้อมูล...</td></tr>
+            <tr><td colspan="7" class="py-4 text-center text-slate-500">กำลังโหลดข้อมูลจาก Cache...</td></tr>
           </tbody>
         </table>
       </div>
@@ -160,7 +184,7 @@
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h2 class="text-sm font-bold text-purple-400">📝 ประวัติการชนแนวรับ-แนวต้าน & Breakout (Google Sheets)</h2>
-        <input id="logFilter" type="text" oninput="renderLogs()" placeholder="🔍 กรองตามชื่อสินทรัพย์ (เช่น RKLB, GOLD)..."
+        <input id="logFilter" type="text" oninput="renderLogs()" placeholder="🔍 กรองตามชื่อสินทรัพย์ (เช่น RKLB, QQQI)..."
           class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs w-full sm:w-64 focus:outline-none focus:border-purple-400" />
       </div>
       <div class="overflow-x-auto">
@@ -181,15 +205,53 @@
         </table>
       </div>
     </div>
+
+    <!-- โซน 5: One-Command Upgrade & Merge -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+      <h2 class="text-sm font-bold text-amber-400">⚙️ One-Command Upgrade (สั่งแก้โค้ด / อนุมัติ Merge PR)</h2>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="upgradeInput" type="text" placeholder="พิมพ์สิ่งที่ต้องการอัปเกรด เช่น เพิ่มฟีเจอร์..."
+          class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-400" />
+        <button onclick="sendUpgrade()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">
+          ส่งคำสั่งอัปเกรด
+        </button>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-800">
+        <input id="mergeInput" type="number" placeholder="เลข PR ที่ต้องการอนุมัติ (เช่น 12)"
+          class="w-full sm:w-64 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-400" />
+        <button onclick="sendMerge()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-lg text-sm">
+          ✅ อนุมัติและ Merge PR
+        </button>
+      </div>
+      <p id="cmdResult" class="text-xs text-slate-300"></p>
+    </div>
+  </div>
+
+  <!-- Changelog Modal -->
+  <div id="changelogModal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-y-auto p-5 space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-emerald-400">📜 ประวัติการอัปเดต Axion Quant Core</h3>
+        <button onclick="closeChangelog()" class="text-slate-400 hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <div id="changelogBody" class="space-y-3 text-xs text-slate-300"></div>
+    </div>
   </div>
 
   <script>
-    const UI_VERSION = "1.12.0-watchlist-ui";
+    const UI_VERSION = "1.13.0-snapshot-chrome-ui";
     document.getElementById("uiVersion").innerText = UI_VERSION;
 
     let savedPass = sessionStorage.getItem("axion_pass") || "";
+    let soundEnabled = localStorage.getItem("axion_sound") !== "false";
+    let lastFingerprint = "";
     let cachedLogs = [];
+    let cachedChangelog = [];
+    let currentModes = { smc_alerts: true, sr_alerts: true, ai_news: true, auto_scan: true };
+    let pollTimer = null;
+    let countdownTimer = null;
 
+    paintSoundButton();
     if (savedPass) verifyAndShow(savedPass);
 
     function escapeHtml(str) {
@@ -199,6 +261,220 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function playChime() {
+      if (!soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        const notes = [880, 1174.66, 1318.51];
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+          gain.gain.exponentialRampToValueAtTime(0.22, now + idx * 0.11 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.28);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.11);
+          osc.stop(now + idx * 0.11 + 0.3);
+        });
+      } catch (_) {}
+    }
+
+    function paintSoundButton() {
+      const btn = document.getElementById("soundBtn");
+      if (!btn) return;
+      if (soundEnabled) {
+        btn.className = "bg-emerald-700 hover:bg-emerald-600 px-3 py-2 rounded-lg text-xs font-semibold";
+        btn.innerText = "🔊 เสียงแจ้งเตือน: เปิด";
+      } else {
+        btn.className = "bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-2 rounded-lg text-xs font-semibold";
+        btn.innerText = "🔇 เสียงแจ้งเตือน: ปิด";
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      localStorage.setItem("axion_sound", String(soundEnabled));
+      paintSoundButton();
+      if (soundEnabled) {
+        playChime();
+        if ("Notification" in window && Notification.permission === "default") {
+          Notification.requestPermission().catch(() => {});
+        }
+        showToast("🔊 เปิดเสียงแจ้งเตือนแล้ว (ทดสอบเสียงเรียบร้อย)");
+      } else {
+        showToast("🔇 ปิดเสียงแจ้งเตือนบนหน้าเว็บแล้ว");
+      }
+    }
+
+    function showToast(msg) {
+      document.getElementById("toastText").innerText = msg;
+      document.getElementById("toastBar").classList.remove("hidden");
+    }
+
+    function fireBrowserNotify(order) {
+      playChime();
+      const title = `Axion #${order.order_no} · ${order.side} ${order.symbol} (${order.score}%)`;
+      const body = `จุดเข้า ${order.entry} | TP1 ${order.take_profit_1 ?? "-"} | SL ${order.stop_loss ?? "-"}`;
+      showToast(`🔔 ออเดอร์ใหม่! ${title} — ${body}`);
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification(title, { body, requireInteraction: true });
+        } catch (_) {}
+      }
+    }
+
+    function calcFingerprint(orders) {
+      if (!Array.isArray(orders) || !orders.length) return "NONE";
+      return orders.slice(0, 8).map(o => `${o.event_key}:${o.side}:${o.entry}`).join("|");
+    }
+
+    function countdownLabel(endIso) {
+      const end = Date.parse(endIso);
+      if (isNaN(end)) return { text: "นับถอยหลัง —", done: false };
+      const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
+      if (left <= 0) return { text: "นับถอยหลัง 00:00 · หมดเวลา", done: true };
+      const mm = String(Math.floor(left / 60)).padStart(2, "0");
+      const ss = String(left % 60).padStart(2, "0");
+      return { text: `นับถอยหลัง ${mm}:${ss}`, done: false };
+    }
+
+    function tickCountdowns() {
+      document.querySelectorAll(".ax-countdown[data-end]").forEach(el => {
+        const res = countdownLabel(el.getAttribute("data-end"));
+        el.innerText = res.text;
+        if (res.done) {
+          el.className = "ax-countdown text-xs font-mono font-bold px-2 py-1 rounded bg-slate-800 text-slate-400";
+        } else {
+          el.className = "ax-countdown text-xs font-mono font-bold px-2 py-1 rounded bg-amber-950/80 text-amber-300 border border-amber-700/50";
+        }
+      });
+    }
+
+    function renderOrders(orders) {
+      const grid = document.getElementById("ordersGrid");
+      const list = Array.isArray(orders) ? orders : [];
+      document.getElementById("activeOrderCount").innerText = `${list.length} รายการ`;
+
+      if (!list.length) {
+        grid.innerHTML = `<div class="col-span-full text-center text-xs text-slate-500 py-5 border border-dashed border-slate-800 rounded-xl">
+          ยังไม่มีสัญญาณออเดอร์ในรอบล่าสุด — ระบบจะอัปเดตอัตโนมัติทุก 15 วินาที (หรือกด "🔔 ทดสอบแจ้งเตือน")
+        </div>`;
+        return;
+      }
+
+      grid.innerHTML = list.slice(0, 6).map(o => {
+        const isBuy = String(o.side).toUpperCase() === "BUY";
+        const sideColor = isBuy ? "text-sky-400" : "text-rose-400";
+        const borderCol = isBuy ? "border-sky-700/60" : "border-rose-700/60";
+        const cd = countdownLabel(o.expires_at_utc);
+        return `
+          <div class="bg-slate-950 border ${borderCol} rounded-xl p-3.5 space-y-2 shadow">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-200 truncate">#${escapeHtml(o.order_no)} · ${escapeHtml(o.name)}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">${escapeHtml(o.source)} ${escapeHtml(o.tf)}</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
+              <div class="text-2xl font-black tracking-wide ${sideColor}">${escapeHtml(o.side)} <span class="text-sm font-bold">${escapeHtml(o.score)}%</span></div>
+              <span class="text-[11px] font-mono text-slate-400">${escapeHtml(o.tag || "")}</span>
+            </div>
+            <div class="ax-countdown text-xs font-mono font-bold px-2 py-1 rounded ${cd.done ? "bg-slate-800 text-slate-400" : "bg-amber-950/80 text-amber-300 border border-amber-700/50"}" data-end="${escapeHtml(o.expires_at_utc)}">${escapeHtml(cd.text)}</div>
+            <div class="grid grid-cols-2 gap-1.5 text-xs font-mono bg-slate-900/90 rounded-lg p-2.5 border border-slate-800">
+              <div><span class="text-slate-400">จุดเข้า:</span> <span class="text-amber-300 font-bold">${escapeHtml(o.entry ?? "-")}</span></div>
+              <div><span class="text-rose-400">SL:</span> <span class="text-rose-300 font-semibold">${escapeHtml(o.stop_loss ?? "-")}</span></div>
+              <div><span class="text-emerald-400">TP1:</span> <span class="text-emerald-300">${escapeHtml(o.take_profit_1 ?? "-")}</span></div>
+              <div><span class="text-emerald-400">TP2:</span> <span class="text-emerald-300">${escapeHtml(o.take_profit_2 ?? "-")}</span></div>
+            </div>
+            <div class="text-[11px] text-slate-400 space-y-0.5">
+              <div class="truncate">📰 ${escapeHtml(o.news || "-")}</div>
+              <div class="font-mono text-slate-500">🕒 ${escapeHtml(o.created_th || "-")}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function paintModeButtons(modes) {
+      currentModes = { ...currentModes, ...(modes || {}) };
+      const map = [
+        ["modeSmcBtn", "smc_alerts", "SMC M15"],
+        ["modeSrBtn", "sr_alerts", "S/R Alert"],
+        ["modeNewsBtn", "ai_news", "AI News"],
+        ["modeAutoBtn", "auto_scan", "Auto Scan"]
+      ];
+      map.forEach(([id, key, label]) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const on = currentModes[key] !== false;
+        el.innerText = `${label}: ${on ? "เปิด" : "ปิด"}`;
+        el.className = on
+          ? "px-2.5 py-1 rounded-md border border-emerald-600/70 bg-emerald-950/70 text-emerald-300 text-[11px] font-semibold"
+          : "px-2.5 py-1 rounded-md border border-slate-700 bg-slate-900 text-slate-500 text-[11px] font-semibold";
+      });
+    }
+
+    async function toggleMode(key) {
+      const nextVal = !(currentModes[key] !== false);
+      try {
+        const res = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
+          body: JSON.stringify({ [key]: nextVal })
+        });
+        const data = await res.json();
+        if (res.ok && data.trade_modes) {
+          paintModeButtons(data.trade_modes);
+          showToast(`✅ อัปเดตโหมด ${key} เป็น ${nextVal ? "เปิด" : "ปิด"} เรียบร้อย`);
+        }
+      } catch (_) {}
+    }
+
+    async function sendTestAlert() {
+      const btn = document.getElementById("testAlertBtn");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/test-alert", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
+          body: JSON.stringify({ side: "BUY" })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          await pollSnapshot();
+        } else {
+          showToast(data.message || "❌ ทดสอบไม่สำเร็จ");
+        }
+      } catch (_) {
+        showToast("❌ ติดต่อเซิร์ฟเวอร์ไม่สำเร็จ");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function openChangelog() {
+      const body = document.getElementById("changelogBody");
+      body.innerHTML = (cachedChangelog || []).map(v => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-emerald-400 font-mono">v${escapeHtml(v.version)}</span>
+            <span class="text-slate-500 font-mono">${escapeHtml(v.date)}</span>
+          </div>
+          <div><span class="text-sky-400 font-semibold">➕ เพิ่ม:</span> ${escapeHtml(v.added)}</div>
+          <div><span class="text-amber-400 font-semibold">🔄 แก้ไข:</span> ${escapeHtml(v.changed)}</div>
+          <div><span class="text-rose-400 font-semibold">➖ เอาออก:</span> ${escapeHtml(v.removed)}</div>
+        </div>
+      `).join("") || '<div class="text-slate-500">ไม่มีข้อมูลประวัติ</div>';
+      document.getElementById("changelogModal").classList.remove("hidden");
+    }
+
+    function closeChangelog() {
+      document.getElementById("changelogModal").classList.add("hidden");
     }
 
     function formatLogTime(raw) {
@@ -232,6 +508,95 @@
       `).join("");
     }
 
+    function renderRadar(items) {
+      const list = Array.isArray(items) ? items : [];
+      document.getElementById("radarBody").innerHTML = list.map(r => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-2.5 pr-3 font-semibold text-slate-100 whitespace-nowrap">${escapeHtml(r.name)}</td>
+          <td class="py-2.5 pr-3 font-mono">${escapeHtml(r.price)}</td>
+          <td class="py-2.5 pr-3 font-mono text-emerald-400 whitespace-nowrap">${escapeHtml(r.support)} <span class="text-slate-400">(${escapeHtml(r.sup_touches)}x)</span></td>
+          <td class="py-2.5 pr-3 font-mono text-rose-400 whitespace-nowrap">${escapeHtml(r.resistance)} <span class="text-slate-400">(${escapeHtml(r.res_touches)}x)</span></td>
+          <td class="py-2.5 pr-3 font-mono whitespace-nowrap">
+            <span class="text-sky-400">${escapeHtml(r.buy_score ?? "-")}</span> / <span class="text-rose-400">${escapeHtml(r.sell_score ?? "-")}</span>
+          </td>
+          <td class="py-2.5 pr-3 whitespace-nowrap ${getStatusBadgeClass(r.status)}">${escapeHtml(r.status)}</td>
+          <td class="py-2.5 text-slate-300 max-w-xs">${escapeHtml(r.news || "-")}</td>
+        </tr>
+      `).join("") || '<tr><td colspan="7" class="py-4 text-center text-slate-500">กำลังสแกนข้อมูลรอบแรก รอสักครู่ (หรือกด "สแกนสด")...</td></tr>';
+    }
+
+    function applySnapshot(snap) {
+      if (!snap || !snap.allowed) return;
+      if (snap.version) document.getElementById("sysVersion").innerText = snap.version;
+      if (snap.server_time_th) document.getElementById("serverClock").innerText = snap.server_time_th;
+      if (snap.last_scan_th) document.getElementById("lastScanTime").innerText = snap.last_scan_th;
+      if (Array.isArray(snap.changelog)) cachedChangelog = snap.changelog;
+
+      paintModeButtons(snap.trade_modes || {});
+      renderWatchlistChips(snap.watchlist || []);
+      renderRadar(snap.radar_items || []);
+      renderOrders(snap.active_orders || []);
+
+      const fp = calcFingerprint(snap.active_orders || []);
+      if (lastFingerprint && fp !== lastFingerprint && snap.active_orders && snap.active_orders.length > 0) {
+        const newest = snap.active_orders[0];
+        if (newest && newest.active) {
+          fireBrowserNotify(newest);
+        }
+      }
+      lastFingerprint = fp;
+      document.getElementById("lastUpdated").innerText = "ซิงค์ Cache ล่าสุด: " + new Date().toLocaleTimeString("th-TH");
+    }
+
+    async function pollSnapshot() {
+      try {
+        const res = await fetch("/api/snapshot", { headers: { "X-Passcode": savedPass } });
+        if (res.status === 401) {
+          logout();
+          return;
+        }
+        if (res.ok) {
+          const snap = await res.json();
+          applySnapshot(snap);
+        }
+      } catch (_) {}
+    }
+
+    async function loadLogs() {
+      try {
+        const res = await fetch("/api/sr-logs", { headers: { "X-Passcode": savedPass } });
+        if (res.ok) {
+          const logData = await res.json();
+          cachedLogs = logData.logs || [];
+          updateAnalytics(cachedLogs);
+          renderLogs();
+        }
+      } catch (_) {}
+    }
+
+    async function forceScan() {
+      const scanBtn = document.getElementById("scanBtn");
+      scanBtn.disabled = true;
+      scanBtn.innerText = "⏳ กำลังสแกนสด...";
+      try {
+        const res = await fetch("/api/force-scan", {
+          method: "POST",
+          headers: { "X-Passcode": savedPass }
+        });
+        if (res.ok) {
+          const snap = await res.json();
+          applySnapshot(snap);
+          await loadLogs();
+          showToast("✅ สแกนสดและอัปเดต Cache เรียบร้อยแล้ว");
+        }
+      } catch (_) {
+        showToast("❌ สแกนสดไม่สำเร็จ กรุณาลองใหม่");
+      } finally {
+        scanBtn.disabled = false;
+        scanBtn.innerText = "🔄 สแกนสด (Force Scan)";
+      }
+    }
+
     async function addWatchlist() {
       const symbol = document.getElementById("wlSymbol").value.trim().toUpperCase();
       const name = document.getElementById("wlName").value.trim();
@@ -249,7 +614,7 @@
           document.getElementById("wlSymbol").value = "";
           document.getElementById("wlName").value = "";
           renderWatchlistChips(data.watchlist);
-          loadData();
+          forceScan();
         }
       } catch (err) {
         document.getElementById("wlResult").innerText = "❌ เพิ่มไม่สำเร็จ กรุณาลองใหม่";
@@ -268,7 +633,7 @@
         document.getElementById("wlResult").innerText = data.message || "";
         if (res.ok) {
           renderWatchlistChips(data.watchlist);
-          loadData();
+          forceScan();
         }
       } catch (err) {
         document.getElementById("wlResult").innerText = "❌ ลบไม่สำเร็จ กรุณาลองใหม่";
@@ -344,9 +709,15 @@
         savedPass = pass;
         sessionStorage.setItem("axion_pass", pass);
         document.getElementById("sysVersion").innerText = authData.version || "-";
+        if (Array.isArray(authData.changelog)) cachedChangelog = authData.changelog;
         document.getElementById("loginBox").classList.add("hidden");
         document.getElementById("mainApp").classList.remove("hidden");
-        loadData();
+
+        await Promise.all([pollSnapshot(), loadLogs()]);
+        if (pollTimer) clearInterval(pollTimer);
+        if (countdownTimer) clearInterval(countdownTimer);
+        pollTimer = setInterval(pollSnapshot, 15000);
+        countdownTimer = setInterval(tickCountdowns, 1000);
       } catch (err) {
         showLoginError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง");
       } finally {
@@ -356,6 +727,8 @@
     }
 
     function logout() {
+      if (pollTimer) clearInterval(pollTimer);
+      if (countdownTimer) clearInterval(countdownTimer);
       sessionStorage.removeItem("axion_pass");
       location.reload();
     }
@@ -380,51 +753,6 @@
           <td class="py-2 font-bold text-amber-400">${escapeHtml(l.touches)} ครั้ง</td>
         </tr>
       `).join("") || '<tr><td colspan="6" class="py-4 text-center text-slate-500">ไม่พบประวัติที่ตรงเงื่อนไข</td></tr>';
-    }
-
-    async function loadData() {
-      const scanBtn = document.getElementById("scanBtn");
-      scanBtn.disabled = true;
-      scanBtn.innerText = "⏳ กำลังสแกน...";
-      document.getElementById("radarBody").innerHTML = '<tr><td colspan="6" class="py-4 text-center text-slate-400">กำลังสแกนตลาดและวิเคราะห์ข่าว AI...</td></tr>';
-
-      try {
-        const [wlRes, radarRes, logRes] = await Promise.all([
-          fetch("/api/watchlist", { headers: { "X-Passcode": savedPass } }),
-          fetch("/api/sr-radar", { headers: { "X-Passcode": savedPass } }),
-          fetch("/api/sr-logs", { headers: { "X-Passcode": savedPass } })
-        ]);
-        const wlData = await wlRes.json();
-        const radarData = await radarRes.json();
-        const logData = await logRes.json();
-
-        renderWatchlistChips(wlData.watchlist || []);
-
-        if (radarData.version) {
-          document.getElementById("sysVersion").innerText = radarData.version;
-        }
-
-        document.getElementById("radarBody").innerHTML = (radarData.items || []).map(r => `
-          <tr class="hover:bg-slate-800/40">
-            <td class="py-2.5 pr-3 font-semibold text-slate-100 whitespace-nowrap">${escapeHtml(r.name)}</td>
-            <td class="py-2.5 pr-3 font-mono">${escapeHtml(r.price)}</td>
-            <td class="py-2.5 pr-3 font-mono text-emerald-400 whitespace-nowrap">${escapeHtml(r.support)} <span class="text-slate-400">(${escapeHtml(r.sup_touches)}x)</span></td>
-            <td class="py-2.5 pr-3 font-mono text-rose-400 whitespace-nowrap">${escapeHtml(r.resistance)} <span class="text-slate-400">(${escapeHtml(r.res_touches)}x)</span></td>
-            <td class="py-2.5 pr-3 whitespace-nowrap ${getStatusBadgeClass(r.status)}">${escapeHtml(r.status)}</td>
-            <td class="py-2.5 text-slate-300 max-w-xs">${escapeHtml(r.news || "-")}</td>
-          </tr>
-        `).join("") || '<tr><td colspan="6" class="py-4 text-center text-slate-500">ไม่พบข้อมูล</td></tr>';
-
-        cachedLogs = logData.logs || [];
-        updateAnalytics(cachedLogs);
-        renderLogs();
-        document.getElementById("lastUpdated").innerText = "อัปเดตล่าสุด: " + new Date().toLocaleTimeString("th-TH");
-      } catch (err) {
-        document.getElementById("radarBody").innerHTML = '<tr><td colspan="6" class="py-4 text-center text-rose-400">โหลดข้อมูลไม่สำเร็จ กรุณากด "สแกนทันที" อีกครั้ง</td></tr>';
-      } finally {
-        scanBtn.disabled = false;
-        scanBtn.innerText = "🔄 สแกนทันที (Force Scan)";
-      }
     }
 
     async function sendUpgrade() {
