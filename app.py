@@ -1,4 +1,7 @@
 import os
+import re
+import ast
+import base64
 import gc
 import sys
 import hmac
@@ -18,9 +21,37 @@ from linebot.models import MessageEvent, TextMessage, TextSendMessage
 # ==========================================
 # 0. ประวัติเวอร์ชัน (Version & Changelog)
 # ==========================================
-MODEL_VERSION = "1.13.0-snapshot-chrome-pro"
+MODEL_VERSION = "1.17.0-ict8-live-winrate"
 
 VERSION_HISTORY = [
+    {
+        "version": "1.17.0-ict8-live-winrate",
+        "date": "2026-12-13",
+        "added": "แกะและสร้างระบบ ICT-8 เต็มรูปแบบสำหรับทองคำ M1: วิเคราะห์ 3 ไทม์เฟรม (M15/M5/M1 Bias), ตรวจจับ 1M Order Block (OB) + Fair Value Gap (FVG) + Liquidity Sweep (Sw) + กรอบกลาง (Equilibrium), ระบบคะแนน X/8 (ขั้นต่ำ 5/8 = 62%), วาง SL คงที่ 8 จุด + Smart Swing-Capped TP (5–10 จุด วางดักก่อน Swing M1 0.20 จุดพร้อมคำอธิบายอัตโนมัติ) และระบบติดตามผลสด Live Outcome Tracker รายงานผลชนะ/แพ้ + Win Rate จริงทันทีเมื่อราคาชน TP หรือ SL (พร้อมส่งรายงานเข้า Discord และ API สำหรับ MT5 EA)",
+        "changed": "ปรับรอบสแกนทองคำ M1 ค่าเริ่มต้นเป็นทุก 60 วินาที (GOLD_SCAN_INTERVAL_SEC=60) เพื่อตรวจจับจุดเข้าและปิด TP/SL ได้ไวขึ้น",
+        "removed": "ไม่มี"
+    },
+    {
+        "version": "1.16.0-gold-reverse-lab",
+        "date": "2026-12-12",
+        "added": "เพิ่มห้องแล็บแกะเงื่อนไขสัญญาณ (/api/gold/reverse-analyze) วางข้อความออเดอร์จาก SIG เพื่อวิเคราะห์ระยะ SL/TP, สัดส่วน R:R, ช่วงเวลาข่าว, สภาพกราฟ EMA/RSI/ATR/Volume ณ แท่งเข้า และกดนำค่าที่แกะได้มาปรับจูนระบบทองคำทันที, เพิ่มการปรับจูนพารามิเตอร์ทองคำสด (min_pct, lead_min, sl_atr_mult, rr1, rr2, min_sl_usd), เพิ่มตัวกรอง Macro DXY + เทรนด์ M5 และรองรับ strong_news_play",
+        "changed": "แก้บั๊ก URL ฮาร์ดโค้ดในคำสั่ง /merge ของ LINE และข้อความเวอร์ชันใน Log, ปรับ /api/gold/webhook ให้คำนวณ TP1/TP2/SL จาก ATR อัตโนมัติหาก TradingView ส่งมาเฉพาะ side+entry และบันทึกออเดอร์ทองคำลงไฟล์ axion_gold_orders.json",
+        "removed": "ไม่มี"
+    },
+    {
+        "version": "1.15.0-split-gold-stock",
+        "date": "2026-12-12",
+        "added": "แยกระบบเป็น 2 ส่วนอิสระ: (1) ระบบลงทุนหุ้น (Stocks M15 Watchlist/Radar/Logs แบบเดิม) และ (2) ระบบเทรดทองคำ Gold M1 (GC=F / XAUUSD) พร้อม API โครงสร้างเดียวกับ SIG_Chrome (/api/gold/snapshot, /api/gold/settings, /api/gold/force-scan, /api/gold/test-order, /api/gold/webhook) รองรับเลขออเดอร์, BUY/SELL %, TP1/TP2/SL และ Countdown 2 นาที",
+        "changed": "แยก Background Thread และ Cache ของทองคำ (M1 ทุก 2 นาที) ออกจากหุ้น (M15 ทุก 15 นาที) เพื่อไม่ให้สัญญาณปะปนกันและคุม RAM บน Render Free Tier",
+        "removed": "ไม่มี"
+    },
+    {
+        "version": "1.14.0-direct-web-updater",
+        "date": "2026-12-11",
+        "added": "เพิ่มระบบ Direct Web Code & File Updater บนหน้า Dashboard (/api/repo-file, /api/validate-code, /api/deploy-file, /api/deploy-history, /api/rollback-file) รองรับการวางโค้ดหรืออัปโหลดไฟล์, ตรวจ Python Syntax/HTML/JSON ก่อนอัปเดต, ยืนยัน 2 ชั้นก่อน Commit ขึ้น GitHub เพื่อ Auto-Deploy บน Render และย้อนเวอร์ชัน (1-Click Rollback)",
+        "changed": "อัปเกรดการจัดการโค้ดให้ยืดหยุ่นผ่านตัวแปร GITHUB_REPO / GITHUB_BRANCH และแจ้งเตือนเข้า Discord เมื่อมีการอัปเดตไฟล์จากหน้าเว็บ",
+        "removed": "ไม่มี"
+    },
     {
         "version": "1.13.0-snapshot-chrome-pro",
         "date": "2026-12-11",
@@ -67,6 +98,8 @@ LINE_CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "")
 LINE_CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET", "")
 LINE_USER_ID = os.getenv("LINE_USER_ID", "")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+GITHUB_REPO = os.getenv("GITHUB_REPO", "totsaphol35/AI-bot").strip()
+GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")
 SCAN_INTERVAL_SEC = int(os.getenv("SCAN_INTERVAL_SEC", "900"))
@@ -75,6 +108,10 @@ GSHEET_WEBHOOK_URL = os.getenv("GSHEET_WEBHOOK_URL", "")
 GSHEET_SECRET_KEY = os.getenv("GSHEET_SECRET_KEY", "")
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://ai-bot-ag5s.onrender.com").rstrip("/")
 SIGNAL_LEAD_MIN = int(os.getenv("SIGNAL_LEAD_MIN", "15"))
+GOLD_SYMBOL = os.getenv("GOLD_SYMBOL", "GC=F").strip()
+GOLD_SCAN_INTERVAL_SEC = int(os.getenv("GOLD_SCAN_INTERVAL_SEC", "60"))
+GOLD_LEAD_MIN = int(os.getenv("GOLD_LEAD_MIN", "2"))
+GOLD_MIN_PCT = int(os.getenv("GOLD_MIN_PCT", "62"))
 
 line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN) if LINE_CHANNEL_ACCESS_TOKEN else None
 handler = WebhookHandler(LINE_CHANNEL_SECRET) if LINE_CHANNEL_SECRET else None
@@ -904,13 +941,1033 @@ def background_scanner_loop():
     while True:
         try:
             if TRADE_MODES.get("auto_scan", True):
-                print(f"[{time.strftime('%H:%M:%S')}] Running Axion v1.13.0 Cache-First Scan (Discord + Snapshot)...")
+                print(f"[{time.strftime('%H:%M:%S')}] Running Axion {MODEL_VERSION} Stock Cache-First Scan (Discord + Snapshot)...")
                 scan_universal_and_notify_all(notify_discord=True)
         except Exception as e:
             print(f"Background scan error: {e}")
         finally:
             gc.collect()
         time.sleep(SCAN_INTERVAL_SEC)
+
+
+# ==========================================
+# 5.5 ระบบเทรดทองคำอิสระ ICT-8 + SMART TP/SL + LIVE OUTCOME & WIN-RATE TRACKER
+# แยกจากระบบลงทุนหุ้น 100% ทั้ง Cache, Settings, Thread, Live Win-Rate และ API
+# ==========================================
+GOLD_SETTINGS_FILE = "axion_gold_settings.json"
+GOLD_ORDERS_FILE = "axion_gold_orders.json"
+GOLD_STATS_FILE = "axion_gold_stats.json"
+GOLD_STATE_LOCK = threading.Lock()
+GOLD_SCAN_LOCK = threading.Lock()
+
+DEFAULT_GOLD_MODES = {
+    "sig_ai_trade_enabled": True,
+    "news_trade_enabled": True,
+    "discord_enabled": True,
+    "use_dxy_filter": True,
+    "use_m5_filter": True,
+    "use_m15_filter": True,
+    "lead_min": GOLD_LEAD_MIN,       # นับถอยหลัง 2 นาที
+    "min_score_8": 5,                # คะแนนขั้นต่ำ 5/8 = 62% (ตรงตาม SIG: 5/8=62%, 8/8=100%)
+    "min_pct": 62,
+    "fixed_sl_pts": 8.0,             # SL มาตรฐาน 8 จุด ($8.00)
+    "target_tp_pts": 10.0,           # TP เป้าหมายเต็ม 10 จุด ($10.00)
+    "min_tp_pts": 5.0,               # TP ขั้นต่ำเมื่อติด Swing M1 (5 จุด)
+    "swing_front_run": 0.20,         # วาง TP1 ดักก่อนจุดสูง/ต่ำ M1 (0.20 จุด)
+    "tp2_extra_pts": 0.55,           # ระยะเผื่อ TP2 เลยจุด Swing เล็กน้อย
+    "max_open_orders": 1,            # เปิดทีละ 1 ออเดอร์ (รอปิด TP/SL ก่อนเข้าไม้ถัดไป)
+    "sl_atr_mult": 1.5,
+    "min_sl_usd": 8.0,
+    "rr1": 1.25,
+    "rr2": 1.25
+}
+
+def load_gold_modes():
+    m = dict(DEFAULT_GOLD_MODES)
+    if os.path.exists(GOLD_SETTINGS_FILE):
+        try:
+            with open(GOLD_SETTINGS_FILE, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+                if isinstance(saved, dict):
+                    m.update(saved)
+        except Exception:
+            pass
+    return m
+
+def save_gold_modes(modes):
+    try:
+        with open(GOLD_SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(modes, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"Gold settings save error: {e}")
+
+def load_gold_orders():
+    if os.path.exists(GOLD_ORDERS_FILE):
+        try:
+            with open(GOLD_ORDERS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict) and isinstance(data.get("plans"), list):
+                    return int(data.get("order_seq", len(data["plans"]))), data["plans"][-30:]
+        except Exception:
+            pass
+    return 0, []
+
+def save_gold_orders(order_seq, plans):
+    try:
+        with open(GOLD_ORDERS_FILE, "w", encoding="utf-8") as f:
+            json.dump({"order_seq": order_seq, "plans": plans[-30:]}, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"Gold orders save error: {e}")
+
+def load_gold_stats():
+    base = {"wins": 0, "losses": 0, "net_points": 0.0, "closed_history": []}
+    if os.path.exists(GOLD_STATS_FILE):
+        try:
+            with open(GOLD_STATS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    base.update(data)
+        except Exception:
+            pass
+    return base
+
+def save_gold_stats(stats):
+    try:
+        out = {
+            "wins": int(stats.get("wins", 0)),
+            "losses": int(stats.get("losses", 0)),
+            "net_points": round(float(stats.get("net_points", 0.0)), 2),
+            "closed_history": list(stats.get("closed_history", []))[:100]
+        }
+        with open(GOLD_STATS_FILE, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"Gold stats save error: {e}")
+
+GOLD_MODES = load_gold_modes()
+_init_g_seq, _init_g_plans = load_gold_orders()
+GOLD_STATS = load_gold_stats()
+
+GOLD_STATE = {
+    "order_seq": _init_g_seq,
+    "plans": _init_g_plans,    # รายการออเดอร์ทองคำ (เรียงเก่า -> ใหม่)
+    "strong_news_play": None,
+    "last_bar_time": None,
+    "last_price": None,
+    "last_atr": 1.80,
+    "last_buy_pct": 50,
+    "last_sell_pct": 50,
+    "last_score_str": "0/8 WAIT",
+    "last_trend": "WAIT",
+    "last_bias_line": "M15 - · M5 - · M1 -",
+    "last_zones_line": "กำลังสแกน OB / FVG...",
+    "last_eq_level": None,
+    "last_macro": "กำลังตรวจสอบ M15/M5/DXY...",
+    "last_dxy_ts": 0.0,
+    "last_dxy_bias": "NEUTRAL",
+    "last_m5_ts": 0.0,
+    "last_m5_bias": "NEUTRAL",
+    "last_m5_zone": None,
+    "last_m15_ts": 0.0,
+    "last_m15_bias": "NEUTRAL",
+    "last_scan_ts": 0.0,
+    "last_scan_th": "ยังไม่ได้สแกน",
+    "market_status": "CHECKING",
+    "scanning": False
+}
+
+def _calc_live_win_rate():
+    w = int(GOLD_STATS.get("wins", 0))
+    l = int(GOLD_STATS.get("losses", 0))
+    tot = w + l
+    wr = round((w / tot) * 100.0, 1) if tot > 0 else 0.0
+    return {
+        "wins": w,
+        "losses": l,
+        "total_closed": tot,
+        "win_rate": wr,
+        "net_points": round(float(GOLD_STATS.get("net_points", 0.0)), 2),
+        "closed_history": list(GOLD_STATS.get("closed_history", []))[:30]
+    }
+
+def _refresh_gold_htf_context():
+    now_ts = time.time()
+    dxy_bias = GOLD_STATE["last_dxy_bias"]
+    m5_bias = GOLD_STATE["last_m5_bias"]
+    m15_bias = GOLD_STATE["last_m15_bias"]
+
+    if GOLD_MODES.get("use_dxy_filter", True) and (now_ts - GOLD_STATE["last_dxy_ts"] > 300):
+        df_dxy = None
+        try:
+            df_dxy = fetch_clean_history("DX-Y.NYB", period="2d", interval="5m")
+            if df_dxy is not None and len(df_dxy) >= 25:
+                c_dxy = float(df_dxy['Close'].iloc[-2])
+                e20 = float(df_dxy['Close'].ewm(span=20, adjust=False).mean().iloc[-2])
+                dxy_bias = "BULL" if c_dxy > e20 else "BEAR"
+                GOLD_STATE["last_dxy_bias"] = dxy_bias
+                GOLD_STATE["last_dxy_ts"] = now_ts
+        except Exception:
+            pass
+        finally:
+            del df_dxy
+
+    if GOLD_MODES.get("use_m5_filter", True) and (now_ts - GOLD_STATE["last_m5_ts"] > 180):
+        df_m5 = None
+        try:
+            df_m5 = fetch_clean_history(GOLD_SYMBOL, period="2d", interval="5m")
+            if df_m5 is not None and len(df_m5) >= 30:
+                c_m5 = float(df_m5['Close'].iloc[-2])
+                e21 = float(df_m5['Close'].ewm(span=21, adjust=False).mean().iloc[-2])
+                e50 = float(df_m5['Close'].ewm(span=50, adjust=False).mean().iloc[-2])
+                m5_bias = "BULL" if (c_m5 > e21 and e21 >= e50) else ("BEAR" if (c_m5 < e21 and e21 <= e50) else "NEUTRAL")
+                GOLD_STATE["last_m5_bias"] = m5_bias
+                GOLD_STATE["last_m5_zone"] = round(e21, 2)
+                GOLD_STATE["last_m5_ts"] = now_ts
+        except Exception:
+            pass
+        finally:
+            del df_m5
+
+    if GOLD_MODES.get("use_m15_filter", True) and (now_ts - GOLD_STATE["last_m15_ts"] > 300):
+        df_m15 = None
+        try:
+            df_m15 = fetch_clean_history(GOLD_SYMBOL, period="5d", interval="15m")
+            if df_m15 is not None and len(df_m15) >= 35:
+                c_15 = float(df_m15['Close'].iloc[-2])
+                e21 = float(df_m15['Close'].ewm(span=21, adjust=False).mean().iloc[-2])
+                e50 = float(df_m15['Close'].ewm(span=50, adjust=False).mean().iloc[-2])
+                m15_bias = "BULL" if (c_15 > e21 and e21 >= e50) else ("BEAR" if (c_15 < e21 and e21 <= e50) else "NEUTRAL")
+                GOLD_STATE["last_m15_bias"] = m15_bias
+                GOLD_STATE["last_m15_ts"] = now_ts
+        except Exception:
+            pass
+        finally:
+            del df_m15
+
+    dxy_txt = "DXY แข็ง" if dxy_bias == "BULL" else ("DXY อ่อน" if dxy_bias == "BEAR" else "DXY กลาง")
+    GOLD_STATE["last_macro"] = f"M15:{m15_bias} | M5:{m5_bias} | {dxy_txt}"
+    return m15_bias, m5_bias, dxy_bias
+
+def compute_smart_sig_tpsl(side, entry, recent_highs, recent_lows):
+    """คำนวณ SL คงที่ (~8 จุด) และ Smart Swing-Capped TP (5–10 จุด ดักก่อน Swing M1 0.20 จุด)"""
+    sl_pts = float(GOLD_MODES.get("fixed_sl_pts", 8.0))
+    target_tp = float(GOLD_MODES.get("target_tp_pts", 10.0))
+    min_tp = float(GOLD_MODES.get("min_tp_pts", 5.0))
+    front_run = float(GOLD_MODES.get("swing_front_run", 0.20))
+    tp2_extra = float(GOLD_MODES.get("tp2_extra_pts", 0.55))
+
+    side_up = str(side).upper()
+    if side_up == "BUY":
+        sl_p = entry - sl_pts
+        # หาจุดสูง M1 ที่อยู่เหนือจุดเข้าอย่างน้อย min_tp (5 จุด) แต่น้อยกว่า target_tp (10 จุด)
+        cand_highs = [float(x) for x in recent_highs if (entry + min_tp) <= float(x) < (entry + target_tp)]
+        if cand_highs:
+            swing_h = min(cand_highs)
+            tp1_p = swing_h - front_run
+            tp2_p = swing_h + (tp2_extra - front_run)
+            note = f"ระยะ {target_tp:g} จุดยังไม่ถึง จึงวาง TP1 {tp1_p:.2f} ก่อนจุดสูง M1 {swing_h:.2f} ซึ่งอยู่ห่างอย่างน้อย {min_tp:g} จุด"
+        else:
+            tp1_p = entry + target_tp
+            tp2_p = entry + target_tp
+            note = f"ทางโล่งถึงระยะเป้าหมายเต็ม +{target_tp:g} จุด (SL -{sl_pts:g} จุด)"
+    else:
+        sl_p = entry + sl_pts
+        # หาจุดต่ำ M1 ที่อยู่ใต้จุดเข้าอย่างน้อย min_tp (5 จุด) แต่น้อยกว่า target_tp (10 จุด)
+        cand_lows = [float(x) for x in recent_lows if (entry - target_tp) < float(x) <= (entry - min_tp)]
+        if cand_lows:
+            swing_l = max(cand_lows)
+            tp1_p = swing_l + front_run
+            tp2_p = swing_l - (tp2_extra - front_run)
+            note = f"ระยะ {target_tp:g} จุดยังไม่ถึง จึงวาง TP1 {tp1_p:.2f} ก่อนจุดต่ำ M1 {swing_l:.2f} ซึ่งอยู่ห่างอย่างน้อย {min_tp:g} จุด"
+        else:
+            tp1_p = entry - target_tp
+            tp2_p = entry - target_tp
+            note = f"ทางโล่งถึงระยะเป้าหมายเต็ม +{target_tp:g} จุด (SL -{sl_pts:g} จุด)"
+
+    return round(sl_p, 2), round(tp1_p, 2), round(tp2_p, 2), note
+
+def evaluate_open_gold_outcomes(cur_price, bar_high, bar_low, bar_time_dt=None):
+    """ตรวจสอบออเดอร์ทองคำที่ยัง OPEN อยู่แบบ Live จริง — หากชน TP/SL ปิดออเดอร์ + อัปเดต Win Rate + ส่งรายงาน"""
+    closed_reports = []
+    now_dt = now_utc()
+
+    with GOLD_STATE_LOCK:
+        changed = False
+        for p in GOLD_STATE["plans"]:
+            if p.get("trade_status", "OPEN") != "OPEN":
+                continue
+            if p.get("is_test"):
+                continue
+
+            # เช็กเฉพาะแท่งที่เกิดหลังจากเวลาเปิดออเดอร์
+            if bar_time_dt is not None and p.get("created_at"):
+                try:
+                    c_dt = datetime.datetime.fromisoformat(p["created_at"])
+                    if bar_time_dt < c_dt:
+                        continue
+                except Exception:
+                    pass
+
+            side = str(p.get("side", "")).upper()
+            entry = float(p["entry"])
+            sl = float(p["stop_loss"])
+            tp1 = float(p["take_profit_1"])
+            tp2 = float(p.get("take_profit_2") or tp1)
+
+            outcome = None
+            exit_px = None
+            reason = ""
+            pnl_pts = 0.0
+
+            if side == "BUY":
+                hit_sl = (bar_low <= sl) or (cur_price <= sl)
+                hit_tp2 = (bar_high >= tp2) or (cur_price >= tp2)
+                hit_tp1 = (bar_high >= tp1) or (cur_price >= tp1)
+                if hit_sl:
+                    outcome = "LOSS"
+                    exit_px = sl
+                    pnl_pts = round(sl - entry, 2)
+                    reason = f"แพ้ เพราะชน SL @ {sl:.2f}"
+                elif hit_tp2:
+                    outcome = "WIN"
+                    exit_px = tp2
+                    pnl_pts = round(tp2 - entry, 2)
+                    reason = f"ชนะ เพราะชน TP (TP2) @ {tp2:.2f}"
+                elif hit_tp1 and abs(tp1 - tp2) < 0.05:
+                    outcome = "WIN"
+                    exit_px = tp1
+                    pnl_pts = round(tp1 - entry, 2)
+                    reason = f"ชนะ เพราะชน TP (TP1) @ {tp1:.2f}"
+                elif hit_tp1 and not p.get("tp1_hit"):
+                    p["tp1_hit"] = True
+                    changed = True
+            elif side == "SELL":
+                hit_sl = (bar_high >= sl) or (cur_price >= sl)
+                hit_tp2 = (bar_low <= tp2) or (cur_price <= tp2)
+                hit_tp1 = (bar_low <= tp1) or (cur_price <= tp1)
+                if hit_sl:
+                    outcome = "LOSS"
+                    exit_px = sl
+                    pnl_pts = round(entry - sl, 2)
+                    reason = f"แพ้ เพราะชน SL @ {sl:.2f}"
+                elif hit_tp2:
+                    outcome = "WIN"
+                    exit_px = tp2
+                    pnl_pts = round(entry - tp2, 2)
+                    reason = f"ชนะ เพราะชน TP (TP2) @ {tp2:.2f}"
+                elif hit_tp1 and abs(tp1 - tp2) < 0.05:
+                    outcome = "WIN"
+                    exit_px = tp1
+                    pnl_pts = round(entry - tp1, 2)
+                    reason = f"ชนะ เพราะชน TP (TP1) @ {tp1:.2f}"
+                elif hit_tp1 and not p.get("tp1_hit"):
+                    p["tp1_hit"] = True
+                    changed = True
+
+            if outcome:
+                p["trade_status"] = outcome
+                p["exit_price"] = round(exit_px, 2)
+                p["pnl_points"] = pnl_pts
+                p["close_reason"] = reason
+                p["closed_th"] = now_th_str(now_dt)
+                p["active"] = False
+                changed = True
+
+                if outcome == "WIN":
+                    GOLD_STATS["wins"] = int(GOLD_STATS.get("wins", 0)) + 1
+                else:
+                    GOLD_STATS["losses"] = int(GOLD_STATS.get("losses", 0)) + 1
+                GOLD_STATS["net_points"] = round(float(GOLD_STATS.get("net_points", 0.0)) + pnl_pts, 2)
+
+                wr_info = _calc_live_win_rate()
+                hist_rec = {
+                    "order_no": p["order_no"],
+                    "side": side,
+                    "tf": p.get("tf", "M1"),
+                    "outcome": outcome,
+                    "entry": entry,
+                    "sl": sl,
+                    "tp1": tp1,
+                    "tp2": tp2,
+                    "exit_price": round(exit_px, 2),
+                    "pnl_points": pnl_pts,
+                    "win_rate_after": wr_info["win_rate"],
+                    "reason": reason,
+                    "opened_th": p.get("created_th", ""),
+                    "closed_th": p["closed_th"]
+                }
+                GOLD_STATS.setdefault("closed_history", []).insert(0, hist_rec)
+                GOLD_STATS["closed_history"] = GOLD_STATS["closed_history"][:100]
+                closed_reports.append((hist_rec, cur_price, wr_info))
+
+        if changed:
+            save_gold_orders(GOLD_STATE["order_seq"], GOLD_STATE["plans"])
+            save_gold_stats(GOLD_STATS)
+
+    # ส่งรายงานผลแพ้/ชนะจริงเข้า Discord (สไตล์ SIG AI Report)
+    if closed_reports and GOLD_MODES.get("discord_enabled", True):
+        for rec, px_now, wr_info in closed_reports:
+            icon = "🟢 ชนะ" if rec["outcome"] == "WIN" else "🔴 แพ้"
+            sign = "+" if rec["pnl_points"] >= 0 else ""
+            msg = (
+                f"**AXION GOLD AI**\n"
+                f"{icon} · ปิดออเดอร์ {rec['tf']} · {rec['side']}\n"
+                f"เลขออเดอร์: #{rec['order_no']}\n"
+                f"Win Rate จริง: **{wr_info['win_rate']}%** ({wr_info['wins']}W / {wr_info['losses']}L)\n"
+                f"ราคาปัจจุบัน: `{px_now:.2f}`\n"
+                f"ผล: {rec['reason']}\n"
+                f"กำไร/ขาดทุน: **{sign}{rec['pnl_points']:.2f} จุด** (สะสม {wr_info['net_points']:+.2f} จุด)\n"
+                f"Entry: `{rec['entry']:.2f}` | SL: `{rec['sl']:.2f}` | TP1: `{rec['tp1']:.2f}` | TP2: `{rec['tp2']:.2f}`"
+            )
+            send_discord_alert(msg)
+
+    return closed_reports
+
+def add_gold_plan(event_key, side, entry, tp1, tp2, sl, buy_pct, sell_pct, tf="M1", source="AXION GOLD ICT-8", tag="", tp_note="", score_ratio="", lead_min=None, is_strong=False, is_test=False, notify_discord=True):
+    with GOLD_STATE_LOCK:
+        for existing in GOLD_STATE["plans"]:
+            if existing.get("event_key") == event_key:
+                return existing, False
+
+        GOLD_STATE["order_seq"] += 1
+        order_no = GOLD_STATE["order_seq"]
+        created_dt = now_utc()
+        lm = int(lead_min if lead_min is not None else GOLD_MODES.get("lead_min", GOLD_LEAD_MIN))
+        event_dt = created_dt + datetime.timedelta(minutes=max(1, lm))
+
+        side_up = str(side).upper()
+        tp1_f = round(float(tp1), 2) if tp1 is not None else None
+        tp2_f = round(float(tp2), 2) if tp2 is not None else tp1_f
+        entry_f = round(float(entry), 2) if entry is not None else None
+        sl_f = round(float(sl), 2) if sl is not None else None
+
+        plan = {
+            "order_no": order_no,
+            "event_key": event_key,
+            "symbol": "XAUUSD",
+            "feed_symbol": GOLD_SYMBOL,
+            "source": source,
+            "tag": tag,
+            "score_ratio": score_ratio,
+            "tp_note": tp_note,
+            "tf": tf,
+            "side": side_up,
+            "verdict": side_up,
+            "entry": entry_f,
+            "take_profit_1": tp1_f,
+            "take_profit_2": tp2_f,
+            "stop_loss": sl_f,
+            "buy_pct": int(buy_pct),
+            "sell_pct": int(sell_pct),
+            "created_at": created_dt.isoformat(),
+            "created_th": now_th_str(created_dt),
+            "event_time_utc": event_dt.isoformat(),
+            "lead_min": lm,
+            "is_strong": bool(is_strong),
+            "is_test": bool(is_test),
+            "trade_status": "TEST" if is_test else "OPEN",
+            "tp1_hit": False,
+            "exit_price": None,
+            "pnl_points": None,
+            "close_reason": "",
+            "closed_th": "",
+            "active": True
+        }
+        GOLD_STATE["plans"].append(plan)
+        GOLD_STATE["plans"] = GOLD_STATE["plans"][-30:]
+        if is_strong:
+            GOLD_STATE["strong_news_play"] = dict(plan)
+        if not is_test:
+            save_gold_orders(GOLD_STATE["order_seq"], GOLD_STATE["plans"])
+
+    if notify_discord and GOLD_MODES.get("discord_enabled", True):
+        icon = "🔵" if side_up == "BUY" else "🔴"
+        pct = buy_pct if side_up == "BUY" else sell_pct
+        tp1_diff = abs(tp1_f - entry_f) if (tp1_f is not None and entry_f is not None) else 0.0
+        tp2_diff = abs(tp2_f - entry_f) if (tp2_f is not None and entry_f is not None) else 0.0
+        sl_diff = abs(sl_f - entry_f) if (sl_f is not None and entry_f is not None) else 0.0
+        note_line = f"{tp_note}\n" if tp_note else ""
+        send_discord_alert(
+            f"{icon} **Axion Gold AI** {tag}\n"
+            f"วันที่เวลาออเดอร์ : {plan['created_th']} น.\n"
+            f"เลขออเดอร์: #{order_no}\n"
+            f"ทิศทางออเดอร์ : **{side_up}** ({score_ratio or (str(pct) + '%')})\n"
+            f"ไทม์เฟรม {tf}\n"
+            f"จุดเข้า `{entry_f:.2f}`\n"
+            f"TP1 `{tp1_f:.2f}` (+{tp1_diff:.2f})\n"
+            f"TP2 `{tp2_f:.2f}` (+{tp2_diff:.2f})\n"
+            f"{note_line}"
+            f"SL `{sl_f:.2f}` (~{sl_diff:.1f})\n"
+            f"{side_up} {pct}%"
+        )
+    return plan, True
+
+def build_gold_snapshot():
+    now_dt = now_utc()
+    with GOLD_STATE_LOCK:
+        plans_out = []
+        open_count = 0
+        for p in GOLD_STATE["plans"]:
+            item = dict(p)
+            if item.get("trade_status") == "OPEN":
+                open_count += 1
+            try:
+                exp_dt = datetime.datetime.fromisoformat(item["event_time_utc"])
+                item["active"] = (now_dt < exp_dt) and (item.get("trade_status", "OPEN") in ("OPEN", "TEST"))
+            except Exception:
+                item["active"] = False
+            plans_out.append(item)
+
+        snp = dict(GOLD_STATE["strong_news_play"]) if GOLD_STATE["strong_news_play"] else None
+        if snp:
+            try:
+                snp["active"] = now_dt < datetime.datetime.fromisoformat(snp["event_time_utc"])
+            except Exception:
+                snp["active"] = False
+
+        latest_plan = plans_out[-1] if plans_out else None
+        live_stats = _calc_live_win_rate()
+        live_stats["open_orders"] = open_count
+
+        return {
+            "allowed": True,
+            "version": MODEL_VERSION,
+            "server_time_utc": now_dt.isoformat(),
+            "server_time_th": now_th_str(now_dt),
+            "symbol": "XAUUSD",
+            "feed_symbol": GOLD_SYMBOL,
+            "last_price": GOLD_STATE["last_price"],
+            "last_atr": GOLD_STATE["last_atr"],
+            "last_buy_pct": GOLD_STATE["last_buy_pct"],
+            "last_sell_pct": GOLD_STATE["last_sell_pct"],
+            "last_score_str": GOLD_STATE["last_score_str"],
+            "last_trend": GOLD_STATE["last_trend"],
+            "last_bias_line": GOLD_STATE["last_bias_line"],
+            "last_zones_line": GOLD_STATE["last_zones_line"],
+            "last_eq_level": GOLD_STATE["last_eq_level"],
+            "last_macro": GOLD_STATE["last_macro"],
+            "last_scan_th": GOLD_STATE["last_scan_th"],
+            "market_status": GOLD_STATE["market_status"],
+            "scanning": GOLD_STATE["scanning"],
+            "license": {"permanent": True, "name": "Axion Gold Private"},
+            "trade_modes": dict(GOLD_MODES),
+            "live_stats": live_stats,
+            "news_play": latest_plan,
+            "news_play_plans": plans_out[-15:],
+            "strong_news_play": snp
+        }
+
+def analyze_gold_m1_and_update(notify_discord=True):
+    if not GOLD_SCAN_LOCK.acquire(blocking=False):
+        return None
+
+    df = None
+    df_closed = None
+    with GOLD_STATE_LOCK:
+        GOLD_STATE["scanning"] = True
+
+    try:
+        m15_bias, m5_bias, dxy_bias = _refresh_gold_htf_context()
+
+        df = yf.download(GOLD_SYMBOL, period="1d", interval="1m", progress=False, auto_adjust=True)
+        if df is None or df.empty or len(df) < 60:
+            df = yf.download(GOLD_SYMBOL, period="2d", interval="1m", progress=False, auto_adjust=True)
+        if df is None or df.empty or len(df) < 60:
+            with GOLD_STATE_LOCK:
+                GOLD_STATE["market_status"] = "NO_DATA"
+                GOLD_STATE["last_scan_ts"] = time.time()
+                GOLD_STATE["last_scan_th"] = now_th_str()
+            return None
+
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = df.columns.get_level_values(0)
+        df = df[['Open', 'High', 'Low', 'Close', 'Volume']].dropna()
+        if len(df) < 55:
+            return None
+
+        # แท่งล่าสุดที่ยังไม่ปิดใช้ตรวจจับ TP/SL สดทันที
+        live_price = float(df['Close'].iloc[-1])
+        live_high = float(df['High'].iloc[-1])
+        live_low = float(df['Low'].iloc[-1])
+
+        df_closed = df.iloc[:-1].copy()
+        last_ts = df_closed.index[-1]
+        bar_time_str = str(last_ts)
+
+        ts_utc = None
+        market_open = True
+        try:
+            ts_utc = last_ts.to_pydatetime()
+            if ts_utc.tzinfo is None:
+                ts_utc = ts_utc.replace(tzinfo=datetime.timezone.utc)
+            else:
+                ts_utc = ts_utc.astimezone(datetime.timezone.utc)
+            if (now_utc() - ts_utc).total_seconds() / 60.0 > 20:
+                market_open = False
+        except Exception:
+            market_open = True
+
+        # 1) ตรวจผลแพ้/ชนะสดของออเดอร์ที่ยังเปิดค้างอยู่ก่อนเสมอ
+        if market_open:
+            evaluate_open_gold_outcomes(live_price, max(live_high, float(df_closed['High'].iloc[-1])), min(live_low, float(df_closed['Low'].iloc[-1])), ts_utc)
+
+        closes = df_closed['Close'].values
+        opens = df_closed['Open'].values
+        highs = df_closed['High'].values
+        lows = df_closed['Low'].values
+        vols = df_closed['Volume'].values
+
+        ema9 = df_closed['Close'].ewm(span=9, adjust=False).mean().values
+        ema21 = df_closed['Close'].ewm(span=21, adjust=False).mean().values
+        ema50 = df_closed['Close'].ewm(span=50, adjust=False).mean().values
+        atr_s = calculate_atr_series(df_closed, 14).values
+        rsi_s = calculate_wilder_rsi(df_closed['Close'], 14).values
+
+        c = float(closes[-1])
+        o = float(opens[-1])
+        h = float(highs[-1])
+        l = float(lows[-1])
+        cur_atr = max(float(atr_s[-1]), 0.35)
+        cur_rsi = float(rsi_s[-1])
+        avg_vol = float(np.mean(vols[-21:-1])) if len(vols) >= 21 else float(np.mean(vols))
+        cur_vol = float(vols[-1])
+        vol_ratio = (cur_vol / avg_vol) if avg_vol > 0 else 1.0
+        rng = max(h - l, 0.01)
+        body = abs(c - o)
+        u_wick = h - max(o, c)
+        l_wick = min(o, c) - l
+
+        # 2) หา ICT Zones บน M1: Order Block (OB), Fair Value Gap (FVG), Liquidity Sweep (Sw), กรอบกลาง (Equilibrium)
+        look = min(80, len(df_closed) - 3)
+        start_k = len(df_closed) - look
+        bull_ob = bear_ob = bull_fvg = bear_fvg = None
+        for k in range(start_k, len(df_closed) - 1):
+            k_atr = max(float(atr_s[k]), 0.30)
+            # Bullish / Bearish FVG (3-candle gap)
+            if k >= 2:
+                if lows[k] > highs[k - 2] and (lows[k] - highs[k - 2]) >= k_atr * 0.15:
+                    bull_fvg = (float(highs[k - 2]), float(lows[k]))
+                if highs[k] < lows[k - 2] and (lows[k - 2] - highs[k]) >= k_atr * 0.15:
+                    bear_fvg = (float(highs[k]), float(lows[k - 2]))
+            # Bullish / Bearish OB (last opposite candle before impulse)
+            if k >= 1:
+                if closes[k - 1] < opens[k - 1] and (closes[k] - opens[k]) >= k_atr * 1.10 and closes[k] > highs[k - 1]:
+                    bull_ob = (float(lows[k - 1]), float(highs[k - 1]))
+                if closes[k - 1] > opens[k - 1] and (opens[k] - closes[k]) >= k_atr * 1.10 and closes[k] < lows[k - 1]:
+                    bear_ob = (float(lows[k - 1]), float(highs[k - 1]))
+
+        eq_high = float(np.max(highs[-60:]))
+        eq_low = float(np.min(lows[-60:]))
+        eq_mid = round((eq_high + eq_low) / 2.0, 2)
+
+        recent_20_h = float(np.max(highs[-21:-1]))
+        recent_20_l = float(np.min(lows[-21:-1]))
+
+        tapped_bull_ob = (bull_ob is not None) and (l <= bull_ob[1] + cur_atr * 0.45) and (c >= bull_ob[0] - cur_atr * 0.25)
+        tapped_bear_ob = (bear_ob is not None) and (h >= bear_ob[0] - cur_atr * 0.45) and (c <= bear_ob[1] + cur_atr * 0.25)
+        tapped_bull_fvg = (bull_fvg is not None) and (l <= bull_fvg[1] + cur_atr * 0.35) and (c >= bull_fvg[0] - cur_atr * 0.25)
+        tapped_bear_fvg = (bear_fvg is not None) and (h >= bear_fvg[0] - cur_atr * 0.35) and (c <= bear_fvg[1] + cur_atr * 0.25)
+
+        bull_sweep = (l < recent_20_l) and (c > recent_20_l) and (c > o)
+        bear_sweep = (h > recent_20_h) and (c < recent_20_h) and (c < o)
+        bull_candle = (c > o) and ((body / rng >= 0.38) or (l_wick / rng >= 0.45))
+        bear_candle = (c < o) and ((body / rng >= 0.38) or (u_wick / rng >= 0.45))
+
+        m1_bias = "BULL" if (ema9[-1] > ema21[-1]) else ("BEAR" if (ema9[-1] < ema21[-1]) else "FLAT")
+
+        # 3) ระบบคะแนน ICT-8 เต็ม 8 ข้อ (ตรงตาม SIG: 5/8=62%, 6/8=75%, 7/8=87%, 8/8=100%)
+        b_checks = [
+            (not GOLD_MODES.get("use_m15_filter", True)) or (m15_bias == "BULL"),   # 1. M15 Bias
+            (not GOLD_MODES.get("use_m5_filter", True)) or (m5_bias == "BULL"),     # 2. M5 Bias/Zone
+            (m1_bias == "BULL") and (c >= ema50[-1] - cur_atr * 0.5),               # 3. M1 Structure
+            tapped_bull_ob or (l <= ema21[-1] + cur_atr * 0.35 and c > ema21[-1]),  # 4. 1M OB / Dynamic S
+            tapped_bull_fvg,                                                         # 5. 1M FVG
+            bull_sweep or (l_wick / rng >= 0.40),                                    # 6. Liquidity Sweep / Rejection
+            (c <= eq_mid + cur_atr * 1.2) or (cur_rsi <= 58),                        # 7. Equilibrium / Discount
+            bull_candle and ((vol_ratio >= 1.10) or (dxy_bias != "BULL"))            # 8. Confirm Candle + Vol/DXY
+        ]
+        s_checks = [
+            (not GOLD_MODES.get("use_m15_filter", True)) or (m15_bias == "BEAR"),   # 1. M15 Bias
+            (not GOLD_MODES.get("use_m5_filter", True)) or (m5_bias == "BEAR"),     # 2. M5 Bias/Zone
+            (m1_bias == "BEAR") and (c <= ema50[-1] + cur_atr * 0.5),               # 3. M1 Structure
+            tapped_bear_ob or (h >= ema21[-1] - cur_atr * 0.35 and c < ema21[-1]),  # 4. 1M OB / Dynamic R
+            tapped_bear_fvg,                                                         # 5. 1M FVG
+            bear_sweep or (u_wick / rng >= 0.40),                                    # 6. Liquidity Sweep / Rejection
+            (c >= eq_mid - cur_atr * 1.2) or (cur_rsi >= 42),                        # 7. Equilibrium / Premium
+            bear_candle and ((vol_ratio >= 1.10) or (dxy_bias != "BEAR"))            # 8. Confirm Candle + Vol/DXY
+        ]
+
+        b_cnt = sum(1 for x in b_checks if x)
+        s_cnt = sum(1 for x in s_checks if x)
+        buy_pct = int((b_cnt / 8.0) * 100)
+        sell_pct = int((s_cnt / 8.0) * 100)
+
+        ob_txt = f"1M รับOB {bull_ob[1]:.2f}" if bull_ob else (f"1M ต้านOB {bear_ob[0]:.2f}" if bear_ob else "1M OB -")
+        fvg_txt = f"1M รับFVG {bull_fvg[1]:.2f}" if bull_fvg else (f"1M ต้านFVG {bear_fvg[0]:.2f}" if bear_fvg else "1M FVG -")
+        bias_line = f"1M:{m1_bias} / 5M:{m5_bias} / 15M:{m15_bias}"
+        score_str = f"{b_cnt}/8 BULL ({buy_pct}%)" if b_cnt >= s_cnt else f"{s_cnt}/8 BEAR ({sell_pct}%)"
+        trend_txt = "BULLISH 🟢" if m1_bias == "BULL" else ("BEARISH 🔴" if m1_bias == "BEAR" else "SIDEWAY ⚪")
+
+        with GOLD_STATE_LOCK:
+            already_seen_bar = (GOLD_STATE["last_bar_time"] == bar_time_str)
+            open_cnt = sum(1 for p in GOLD_STATE["plans"] if p.get("trade_status") == "OPEN" and not p.get("is_test"))
+            GOLD_STATE["last_price"] = round(live_price, 2)
+            GOLD_STATE["last_atr"] = round(cur_atr, 2)
+            GOLD_STATE["last_buy_pct"] = buy_pct
+            GOLD_STATE["last_sell_pct"] = sell_pct
+            GOLD_STATE["last_score_str"] = score_str
+            GOLD_STATE["last_trend"] = trend_txt
+            GOLD_STATE["last_bias_line"] = bias_line
+            GOLD_STATE["last_zones_line"] = f"{ob_txt} | {fvg_txt} | กรอบกลาง {eq_mid:.2f}"
+            GOLD_STATE["last_eq_level"] = eq_mid
+            GOLD_STATE["market_status"] = "OPEN" if market_open else "CLOSED"
+            GOLD_STATE["last_scan_ts"] = time.time()
+            GOLD_STATE["last_scan_th"] = now_th_str()
+            GOLD_STATE["last_bar_time"] = bar_time_str
+
+        min_score_8 = int(GOLD_MODES.get("min_score_8", 5))
+        max_open = int(GOLD_MODES.get("max_open_orders", 1))
+        trade_on = bool(GOLD_MODES.get("news_trade_enabled", True)) and bool(GOLD_MODES.get("sig_ai_trade_enabled", True))
+
+        if not market_open or already_seen_bar or not trade_on or open_cnt >= max_open:
+            return None
+
+        # เก็บรายการ Swing High/Low ย้อนหลัง 45 แท่ง M1 เพื่อคำนวณ Smart Swing-Capped TP (5–10 จุด)
+        sw_highs, sw_lows = [], []
+        for k in range(max(2, len(df_closed) - 45), len(df_closed) - 2):
+            if highs[k] >= highs[k - 1] and highs[k] >= highs[k - 2] and highs[k] >= highs[k + 1] and highs[k] >= highs[k + 2]:
+                sw_highs.append(float(highs[k]))
+            if lows[k] <= lows[k - 1] and lows[k] <= lows[k - 2] and lows[k] <= lows[k + 1] and lows[k] <= lows[k + 2]:
+                sw_lows.append(float(lows[k]))
+
+        is_strong = (rng >= cur_atr * 1.80 and vol_ratio >= 1.5)
+
+        if b_cnt >= min_score_8 and b_cnt > s_cnt and bull_candle:
+            sl_p, tp1_p, tp2_p, tp_note = compute_smart_sig_tpsl("BUY", c, sw_highs, sw_lows)
+            tag = "[ICT-8 SWEEP]" if bull_sweep else ("[ICT-8 OB+FVG]" if (tapped_bull_ob and tapped_bull_fvg) else "[ICT-8 ZONE]")
+            ev_key = f"GOLD_ICT8_{bar_time_str}_BUY"
+            plan, _ = add_gold_plan(
+                event_key=ev_key, side="BUY", entry=c, tp1=tp1_p, tp2=tp2_p, sl=sl_p,
+                buy_pct=buy_pct, sell_pct=max(0, 100 - buy_pct),
+                tf="M1", source="AXION GOLD ICT-8", tag=tag, tp_note=tp_note,
+                score_ratio=f"{b_cnt}/8", is_strong=is_strong, notify_discord=notify_discord
+            )
+            return plan
+
+        if s_cnt >= min_score_8 and s_cnt > b_cnt and bear_candle:
+            sl_p, tp1_p, tp2_p, tp_note = compute_smart_sig_tpsl("SELL", c, sw_highs, sw_lows)
+            tag = "[ICT-8 SWEEP]" if bear_sweep else ("[ICT-8 OB+FVG]" if (tapped_bear_ob and tapped_bear_fvg) else "[ICT-8 ZONE]")
+            ev_key = f"GOLD_ICT8_{bar_time_str}_SELL"
+            plan, _ = add_gold_plan(
+                event_key=ev_key, side="SELL", entry=c, tp1=tp1_p, tp2=tp2_p, sl=sl_p,
+                buy_pct=max(0, 100 - sell_pct), sell_pct=sell_pct,
+                tf="M1", source="AXION GOLD ICT-8", tag=tag, tp_note=tp_note,
+                score_ratio=f"{s_cnt}/8", is_strong=is_strong, notify_discord=notify_discord
+            )
+            return plan
+
+        return None
+    except Exception as e:
+        print(f"Gold M1 ICT-8 scan error: {e}")
+        return None
+    finally:
+        with GOLD_STATE_LOCK:
+            GOLD_STATE["scanning"] = False
+        GOLD_SCAN_LOCK.release()
+        del df, df_closed
+        gc.collect()
+
+def gold_scanner_loop():
+    time.sleep(25)
+    while True:
+        try:
+            if GOLD_MODES.get("news_trade_enabled", True):
+                print(f"[{time.strftime('%H:%M:%S')}] Running Axion {MODEL_VERSION} Gold ICT-8 M1 Scan ({GOLD_SYMBOL})...")
+                analyze_gold_m1_and_update(notify_discord=True)
+        except Exception as e:
+            print(f"Gold background loop error: {e}")
+        finally:
+            gc.collect()
+        time.sleep(GOLD_SCAN_INTERVAL_SEC)
+
+# ==========================================
+# 5.6 Black-Box Signal Reverse-Engineering Analyzer (แกะเงื่อนไขจากสัญญาณตัวอย่าง)
+# ==========================================
+def parse_observed_signals_text(raw_text):
+    """รองรับทั้งข้อความป๊อปอัปจาก SIG_Chrome (ทีละหลายออเดอร์), JSON list, หรือ CSV"""
+    txt = str(raw_text or "").strip()
+    if not txt:
+        return []
+
+    # Case 1: JSON array or object
+    if txt.startswith("[") or txt.startswith("{"):
+        try:
+            parsed = json.loads(txt)
+            items = parsed if isinstance(parsed, list) else (parsed.get("news_play_plans") or [parsed])
+            out = []
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                side = str(it.get("side") or it.get("verdict") or "").upper()
+                if side not in ("BUY", "SELL"):
+                    continue
+                entry = it.get("entry")
+                sl = it.get("stop_loss") if it.get("stop_loss") is not None else it.get("sl")
+                tp1 = it.get("take_profit_1") if it.get("take_profit_1") is not None else it.get("tp1")
+                tp2 = it.get("take_profit_2") if it.get("take_profit_2") is not None else it.get("tp2")
+                if entry is None or sl is None or tp1 is None:
+                    continue
+                out.append({
+                    "time_th": str(it.get("created_th") or it.get("created_at") or ""),
+                    "side": side,
+                    "entry": float(entry),
+                    "tp1": float(tp1),
+                    "tp2": float(tp2) if tp2 is not None else None,
+                    "sl": float(sl),
+                    "pct": int(it.get("buy_pct") if side == "BUY" else it.get("sell_pct")) if (it.get("buy_pct") or it.get("sell_pct")) else None
+                })
+            if out:
+                return out
+        except Exception:
+            pass
+
+    # Case 2: SIG_Chrome copy-pasted alert blocks (split by blank line or "Sig Aurum" / "วันที่เวลาออเดอร์")
+    blocks = re.split(r"\n\s*\n+|(?=Sig Aurum)|(?=Axion Gold)", txt, flags=re.IGNORECASE)
+    signals = []
+    for blk in blocks:
+        b = blk.strip()
+        if not b:
+            continue
+        side_m = re.search(r"\b(BUY|SELL)\b", b, flags=re.IGNORECASE)
+        entry_m = re.search(r"(?:จุดเข้า|entry)\s*[:=]?\s*([0-9]+(?:\.[0-9]+)?)", b, flags=re.IGNORECASE)
+        tp1_m = re.search(r"(?:TP1|TP)\s*[:=]?\s*([0-9]+(?:\.[0-9]+)?)", b, flags=re.IGNORECASE)
+        tp2_m = re.search(r"TP2\s*[:=]?\s*([0-9]+(?:\.[0-9]+)?)", b, flags=re.IGNORECASE)
+        sl_m = re.search(r"(?:SL|ตัดขาดทุน)\s*[:=]?\s*([0-9]+(?:\.[0-9]+)?)", b, flags=re.IGNORECASE)
+        pct_m = re.search(r"(?:BUY|SELL)\s+([0-9]{1,3})\s*%", b, flags=re.IGNORECASE)
+        time_m = re.search(r"(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}(?::\d{2})?|\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)", b)
+
+        if side_m and entry_m and sl_m and tp1_m:
+            signals.append({
+                "time_th": time_m.group(1) if time_m else "",
+                "side": side_m.group(1).upper(),
+                "entry": float(entry_m.group(1)),
+                "tp1": float(tp1_m.group(1)),
+                "tp2": float(tp2_m.group(1)) if tp2_m else None,
+                "sl": float(sl_m.group(1)),
+                "pct": int(pct_m.group(1)) if pct_m else None
+            })
+
+    # Case 3: Simple CSV lines: time,side,entry,tp1,tp2,sl,pct
+    if not signals:
+        for line in txt.splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 5 and parts[1].upper() in ("BUY", "SELL"):
+                try:
+                    signals.append({
+                        "time_th": parts[0],
+                        "side": parts[1].upper(),
+                        "entry": float(parts[2]),
+                        "tp1": float(parts[3]),
+                        "tp2": float(parts[4]) if len(parts) >= 6 and parts[4] else None,
+                        "sl": float(parts[5] if len(parts) >= 6 else parts[4]),
+                        "pct": int(parts[6]) if len(parts) >= 7 and parts[6].isdigit() else None
+                    })
+                except Exception:
+                    continue
+    return signals
+
+def _parse_th_timestamp_to_utc(ts_str):
+    s = str(ts_str or "").strip()
+    if not s:
+        return None
+    for fmt in ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            dt_local = datetime.datetime.strptime(s, fmt).replace(tzinfo=TH_TZ)
+            return dt_local.astimezone(datetime.timezone.utc)
+        except Exception:
+            continue
+    try:
+        dt = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=TH_TZ)
+        return dt.astimezone(datetime.timezone.utc)
+    except Exception:
+        return None
+
+def reverse_engineer_gold_signals(raw_text, fetch_market_context=True):
+    signals = parse_observed_signals_text(raw_text)
+    if not signals:
+        return {"ok": False, "message": "❌ ไม่พบออเดอร์ที่อ่านค่าได้ กรุณาวางข้อความแจ้งเตือนที่มี BUY/SELL, จุดเข้า, TP1, SL"}
+
+    sl_dists, tp1_dists, tp2_dists, rr1_list, rr2_list, pct_list = [], [], [], [], [], []
+    minutes_list = []
+    sessions_count = {"ASIAN": 0, "LONDON": 0, "NEW YORK": 0, "OFF-PEAK": 0}
+    side_counts = {"BUY": 0, "SELL": 0}
+
+    # Optional: fetch recent 7d M1 gold data to inspect exact candle indicators at each signal timestamp
+    df_m1 = None
+    if fetch_market_context:
+        try:
+            df_m1 = yf.download(GOLD_SYMBOL, period="7d", interval="1m", progress=False, auto_adjust=True)
+            if df_m1 is not None and not df_m1.empty:
+                if isinstance(df_m1.columns, pd.MultiIndex):
+                    df_m1.columns = df_m1.columns.get_level_values(0)
+                df_m1 = df_m1[['Open', 'High', 'Low', 'Close', 'Volume']].dropna()
+                df_m1['ema9'] = df_m1['Close'].ewm(span=9, adjust=False).mean()
+                df_m1['ema21'] = df_m1['Close'].ewm(span=21, adjust=False).mean()
+                df_m1['ema50'] = df_m1['Close'].ewm(span=50, adjust=False).mean()
+                df_m1['atr14'] = calculate_atr_series(df_m1, 14)
+                df_m1['rsi14'] = calculate_wilder_rsi(df_m1['Close'], 14)
+                df_m1['vol_avg'] = df_m1['Volume'].rolling(20).mean()
+        except Exception:
+            df_m1 = None
+
+    market_matches = 0
+    ema_aligned = 0
+    vol_spikes = 0
+    atr_ratios = []
+    rsi_buy_vals, rsi_sell_vals = [], []
+    detailed_rows = []
+
+    for s in signals:
+        side = s["side"]
+        side_counts[side] += 1
+        entry, tp1, tp2, sl = s["entry"], s["tp1"], s["tp2"], s["sl"]
+        sl_d = abs(entry - sl)
+        tp1_d = abs(tp1 - entry)
+        tp2_d = abs(tp2 - entry) if tp2 is not None else None
+
+        if sl_d > 0:
+            sl_dists.append(sl_d)
+            tp1_dists.append(tp1_d)
+            rr1_list.append(tp1_d / sl_d)
+            if tp2_d is not None:
+                tp2_dists.append(tp2_d)
+                rr2_list.append(tp2_d / sl_d)
+        if s["pct"] is not None:
+            pct_list.append(s["pct"])
+
+        dt_utc = _parse_th_timestamp_to_utc(s["time_th"])
+        sess = "-"
+        ctx_note = "ไม่มีข้อมูลแท่ง M1 ย้อนหลังช่วงนี้"
+        if dt_utc is not None:
+            dt_th = dt_utc.astimezone(TH_TZ)
+            minutes_list.append(dt_th.minute)
+            hr = dt_th.hour
+            if 6 <= hr < 14: sess = "ASIAN"
+            elif 14 <= hr < 19: sess = "LONDON"
+            elif hr >= 19 or hr < 2: sess = "NEW YORK"
+            else: sess = "OFF-PEAK"
+            sessions_count[sess] += 1
+
+            if df_m1 is not None and not df_m1.empty:
+                try:
+                    idx_utc = df_m1.index.tz_convert("UTC") if df_m1.index.tzinfo is not None else df_m1.index.tz_localize("UTC")
+                    diffs = np.abs((idx_utc - dt_utc).total_seconds())
+                    nearest_pos = int(np.argmin(diffs))
+                    if diffs[nearest_pos] <= 180:
+                        row = df_m1.iloc[nearest_pos]
+                        market_matches += 1
+                        is_bull_ema = float(row['ema9']) > float(row['ema21'])
+                        if (side == "BUY" and is_bull_ema) or (side == "SELL" and not is_bull_ema):
+                            ema_aligned += 1
+                        c_atr = max(float(row['atr14']), 0.1)
+                        atr_ratios.append(sl_d / c_atr)
+                        c_rsi = float(row['rsi14'])
+                        if side == "BUY": rsi_buy_vals.append(c_rsi)
+                        else: rsi_sell_vals.append(c_rsi)
+                        v_avg = float(row['vol_avg']) if np.isfinite(row['vol_avg']) and row['vol_avg'] > 0 else 1.0
+                        v_rat = float(row['Volume']) / v_avg
+                        if v_rat >= 1.25:
+                            vol_spikes += 1
+                        ctx_note = f"EMA9{'>' if is_bull_ema else '<'}21 | RSI {c_rsi:.1f} | ATR {c_atr:.2f} | SL={sl_d/c_atr:.2f}xATR | Vol {v_rat:.1f}x"
+                except Exception:
+                    pass
+
+        detailed_rows.append({
+            "time_th": s["time_th"] or "-",
+            "side": side,
+            "entry": round(entry, 2),
+            "sl_dist": round(sl_d, 2),
+            "tp1_dist": round(tp1_d, 2),
+            "rr1": round(tp1_d / sl_d, 2) if sl_d > 0 else None,
+            "rr2": round(tp2_d / sl_d, 2) if (sl_d > 0 and tp2_d is not None) else None,
+            "session": sess,
+            "pct": s["pct"],
+            "market_ctx": ctx_note
+        })
+
+    if df_m1 is not None:
+        del df_m1
+        gc.collect()
+
+    med_sl = float(np.median(sl_dists)) if sl_dists else 2.5
+    std_sl = float(np.std(sl_dists)) if len(sl_dists) > 1 else 0.0
+    med_rr1 = float(np.median(rr1_list)) if rr1_list else 1.2
+    med_rr2 = float(np.median(rr2_list)) if rr2_list else round(med_rr1 * 1.8, 2)
+    med_atr_mult = float(np.median(atr_ratios)) if atr_ratios else 1.5
+    min_obs_pct = int(min(pct_list)) if pct_list else 75
+
+    # Classify SL model (Fixed USD vs Dynamic ATR)
+    if len(sl_dists) >= 3 and std_sl <= 0.35:
+        sl_model_guess = f"SL คงที่ประมาณ ${med_sl:.2f} (ส่วนเบี่ยงเบนต่ำมาก ±${std_sl:.2f})"
+    elif atr_ratios:
+        sl_model_guess = f"SL ปรับตามความผันผวน ATR เฉลี่ย {med_atr_mult:.2f}×ATR (ค่ากลาง ${med_sl:.2f})"
+    else:
+        sl_model_guess = f"ระยะ SL ค่ากลาง ${med_sl:.2f} (เพิ่มตัวอย่างอย่างน้อย 10 ออเดอร์เพื่อแยก Fixed vs ATR)"
+
+    # News-minute clustering check (e.g., :27-:31 or :57-:01)
+    news_min_hits = sum(1 for m in minutes_list if m in (27, 28, 29, 30, 31, 57, 58, 59, 0, 1))
+    timing_insight = (
+        f"พบ {news_min_hits}/{len(minutes_list)} ออเดอร์เกิดใกล้นาทีข่าว (:28–:30 / :58–:00) — มีแนวโน้มอิงตารางข่าวเศรษฐกิจ"
+        if minutes_list and (news_min_hits / len(minutes_list) >= 0.5)
+        else (f"กระจายเวลาไม่กระจุกเฉพาะนาทีข่าว ({news_min_hits}/{len(minutes_list)} รอบนาทีข่าว) — มีแนวโน้มใช้กราฟ/โมเมนตัมร่วม" if minutes_list else "ไม่มีเวลาในข้อมูลตัวอย่าง")
+    )
+
+    ema_pct = int(round((ema_aligned / market_matches) * 100)) if market_matches > 0 else None
+    vol_pct = int(round((vol_spikes / market_matches) * 100)) if market_matches > 0 else None
+
+    insights = [
+        f"โครงสร้าง SL: {sl_model_guess}",
+        f"โครงสร้าง R:R: ค่ากลาง TP1 = {med_rr1:.2f}R, TP2 = {med_rr2:.2f}R",
+        f"จังหวะเวลา: {timing_insight}"
+    ]
+    if ema_pct is not None:
+        trend_word = "เข้าตามเทรนด์ EMA9/21" if ema_pct >= 65 else ("มักสวนเทรนด์ (Fade/Reversal)" if ema_pct <= 35 else "ผสมทั้งตามเทรนด์และกลับตัว")
+        insights.append(f"พฤติกรรมเทียบกราฟจริง ({market_matches} ออเดอร์ที่จับคู่แท่ง M1 ได้): {trend_word} ({ema_pct}% ตรงทิศ EMA9/21) | Volume หนา {vol_pct}%")
+    if rsi_buy_vals or rsi_sell_vals:
+        b_rsi_s = f"{np.mean(rsi_buy_vals):.1f}" if rsi_buy_vals else "-"
+        s_rsi_s = f"{np.mean(rsi_sell_vals):.1f}" if rsi_sell_vals else "-"
+        insights.append(f"ค่า RSI เฉลี่ยตอนเข้า: BUY = {b_rsi_s} | SELL = {s_rsi_s}")
+
+    recommended_settings = {
+        "min_pct": max(55, min(90, min_obs_pct)),
+        "sl_atr_mult": round(max(0.5, min(4.0, med_atr_mult)), 2),
+        "min_sl_usd": round(max(0.5, min(15.0, med_sl * 0.7)), 2),
+        "rr1": round(max(0.5, min(5.0, med_rr1)), 2),
+        "rr2": round(max(1.0, min(8.0, med_rr2)), 2)
+    }
+
+    return {
+        "ok": True,
+        "count": len(signals),
+        "side_counts": side_counts,
+        "sessions": sessions_count,
+        "market_matches": market_matches,
+        "metrics": {
+            "median_sl_usd": round(med_sl, 2),
+            "std_sl_usd": round(std_sl, 2),
+            "median_tp1_usd": round(float(np.median(tp1_dists)), 2) if tp1_dists else None,
+            "median_rr1": round(med_rr1, 2),
+            "median_rr2": round(med_rr2, 2),
+            "median_atr_mult": round(med_atr_mult, 2) if atr_ratios else None,
+            "ema_aligned_pct": ema_pct,
+            "vol_spike_pct": vol_pct
+        },
+        "insights": insights,
+        "recommended_settings": recommended_settings,
+        "rows": detailed_rows
+    }
 
 # ==========================================
 # 6. Flask Routes, CORS, Security & Snapshot API
@@ -919,12 +1976,12 @@ def background_scanner_loop():
 def add_cors_headers(response):
     if request.path.startswith("/api/"):
         response.headers["Access-Control-Allow-Origin"] = "*"
-        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Passcode"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Passcode, X-Axion-Key, X-Axion-Device"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
     return response
 
 def check_passcode():
-    provided = request.headers.get("X-Passcode", "") or request.args.get("key", "")
+    provided = request.headers.get("X-Passcode", "") or request.headers.get("X-Axion-Key", "") or request.args.get("key", "")
     if not provided or not DASHBOARD_PASSCODE:
         return False
     return hmac.compare_digest(str(provided), str(DASHBOARD_PASSCODE))
@@ -1104,7 +2161,7 @@ def api_upgrade():
         return jsonify({"message": "❌ ข้อมูลไม่ครบหรือยังไม่ได้ตั้งค่าสิทธิ์ GitHub"}), 400
     headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
     payload = {"title": f"[UPGRADE] {detail[:60]}", "body": detail}
-    r = requests.post("https://api.github.com/repos/totsaphol35/AI-bot/issues", json=payload, headers=headers, timeout=15)
+    r = requests.post(f"https://api.github.com/repos/{GITHUB_REPO}/issues", json=payload, headers=headers, timeout=15)
     if r.status_code in (200, 201):
         return jsonify({"message": f"✅ ส่งคำสั่งสำเร็จ (Issue #{r.json().get('number')})"}), 200
     return jsonify({"message": f"❌ GitHub Error (Status {r.status_code})"}), 500
@@ -1119,249 +2176,12 @@ def api_merge():
     if not pr_num.isdigit() or not GITHUB_TOKEN:
         return jsonify({"message": "❌ เลข PR ไม่ถูกต้องหรือยังไม่ได้ตั้งค่าสิทธิ์ GitHub"}), 400
     headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
-    r = requests.put(f"https://api.github.com/repos/totsaphol35/AI-bot/pulls/{pr_num}/merge", json={"merge_method": "merge"}, headers=headers, timeout=15)
+    r = requests.put(f"https://api.github.com/repos/{GITHUB_REPO}/pulls/{pr_num}/merge", json={"merge_method": "merge"}, headers=headers, timeout=15)
     if r.status_code == 200:
         return jsonify({"message": f"🚀 Merge PR #{pr_num} สำเร็จแล้ว Render กำลังอัปเดตใน 1-2 นาที"}), 200
     return jsonify({"message": f"❌ Merge Error (Status {r.status_code})"}), 500
 
-@app.route("/trigger-scan", methods=["GET"])
-def manual_trigger_scan():
-    if not check_passcode():
-        return jsonify({"error": "Unauthorized"}), 401
-    res = scan_universal_and_notify_all(notify_discord=True)
-    return {"status": "ok", "version": MODEL_VERSION, "signals_found": len(res)}, 200
 
-@app.route("/callback", methods=["POST"])
-def callback():
-    if not handler:
-        abort(500)
-    signature = request.headers.get("X-Line-Signature", "")
-    body = request.get_data(as_text=True)
-    try:
-        handler.handle(body, signature)
-    except InvalidSignatureError:
-        abort(400)
-    return "OK"
 
 # ==========================================
-# 7. LINE Webhook Commands (ตอบกลับเฉพาะเมื่อผู้ใช้พิมพ์คำสั่ง)
-# ==========================================
-def run_scan_support_async(target_uid):
-    try:
-        lines = ["🛡️ AXION S/R & BREAKOUT SCAN (M15)"]
-        for item in list(UNIVERSAL_WATCHLIST):
-            r = scan_support_resistance(item["symbol"], item["name"], interval="15m", period="5d", include_news=True)
-            if r:
-                lines.append(
-                    f"\n• {item['name']} ({r['price']})\n"
-                    f"  รับ: {r['support']} ({r['sup_touches']}x) | ต้าน: {r['resistance']} ({r['res_touches']}x)\n"
-                    f"  สถานะ: {r['status']}\n"
-                    f"  ข่าว: {r['news']}"
-                )
-        msg = "\n".join(lines) if len(lines) > 1 else "❌ ไม่สามารถดึงข้อมูลแนวรับ-แนวต้านได้ในขณะนี้"
-        line_bot_api.push_message(target_uid, TextSendMessage(text=msg[:4900]))
-    except Exception:
-        try:
-            line_bot_api.push_message(target_uid, TextSendMessage(text="❌ เกิดข้อผิดพลาดตอนสแกนแนวรับ-แนวต้าน กรุณาลองใหม่"))
-        except Exception:
-            pass
-    finally:
-        gc.collect()
-
-def run_news_async(target_uid):
-    try:
-        lines = ["📰 AXION AI NEWS SENTIMENT"]
-        for item in list(UNIVERSAL_WATCHLIST):
-            sentiment = fetch_asset_news_sentiment(item["symbol"], item["name"])
-            lines.append(f"\n• {item['name']}\n  {sentiment}")
-        line_bot_api.push_message(target_uid, TextSendMessage(text="\n".join(lines)[:4900]))
-    except Exception:
-        try:
-            line_bot_api.push_message(target_uid, TextSendMessage(text="❌ ดึงข่าวไม่สำเร็จ กรุณาลองใหม่"))
-        except Exception:
-            pass
-
-if handler:
-    @handler.add(MessageEvent, message=TextMessage)
-    def handle_message(event):
-        text_lower = event.message.text.strip().lower()
-        user_id = getattr(event.source, "user_id", "")
-
-        if text_lower == "/ping":
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="pong 🏓"))
-            return
-
-        if text_lower in ["/dashboard", "dashboard"]:
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"🌐 เปิด Axion Web Dashboard:\n{PUBLIC_BASE_URL}/dashboard"))
-            return
-
-        if text_lower == "/version":
-            latest = VERSION_HISTORY[0]
-            msg = (
-                f"📌 Axion Quant Core: {MODEL_VERSION}\n"
-                f"📅 อัปเดต: {latest['date']}\n"
-                f"➕ เพิ่ม: {latest['added']}\n"
-                f"🔄 แก้ไข: {latest['changed']}\n"
-                f"➖ เอาออก: {latest['removed']}\n"
-                f"(พิมพ์ /changelog เพื่อดูประวัติทุกเวอร์ชัน)"
-            )
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg))
-            return
-
-        if text_lower == "/changelog":
-            lines = ["📜 ประวัติการอัปเดต AXION QUANT CORE"]
-            for v in VERSION_HISTORY[:5]:
-                lines.append(
-                    f"\n🔹 v{v['version']} ({v['date']})\n"
-                    f"• เพิ่ม: {v['added']}\n"
-                    f"• แก้ไข: {v['changed']}\n"
-                    f"• เอาออก: {v['removed']}"
-                )
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)[:4900]))
-            return
-
-        if text_lower == "myid":
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"LINE_USER_ID ของคุณคือ:\n{user_id}"))
-            return
-
-        if text_lower == "/news":
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="📰 กำลังดึงข่าวและให้ AI วิเคราะห์ทิศทาง รอสักครู่ครับ..."))
-            if user_id:
-                threading.Thread(target=run_news_async, args=(user_id,), daemon=True).start()
-            return
-
-        if text_lower == "/summary":
-            lines = ["📊 AXION V5.0 MARKET SUMMARY"]
-            for item in list(UNIVERSAL_WATCHLIST):
-                r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item.get("min_score", 75))
-                if r:
-                    fmt = ",.4f" if "=X" in item["symbol"] else ",.2f"
-                    lines.append(f"• {item['name']}: {r['price']:{fmt}} | Trend: {r['trend']}")
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)))
-            return
-
-        if text_lower == "/scan_support":
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⏳ กำลังสแกนแนวรับ-แนวต้านและข่าวล่าสุด รอสักครู่ครับ..."))
-            if user_id:
-                threading.Thread(target=run_scan_support_async, args=(user_id,), daemon=True).start()
-            return
-
-        if text_lower == "/list":
-            list_txt = "📋 WATCHLIST รายการสินทรัพย์:\n" + "\n".join([f"• {i['name']} ({i['symbol']}) — {i['cmd']}" for i in UNIVERSAL_WATCHLIST])
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=list_txt))
-            return
-
-        if text_lower == "/scan":
-            lines = ["📊 AXION V5.0 UNIVERSAL SCAN (M15)"]
-            for item in list(UNIVERSAL_WATCHLIST):
-                r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item.get("min_score", 75))
-                if r:
-                    fmt = ",.4f" if "=X" in item["symbol"] else ",.2f"
-                    sig_txt = f"🔥 {r['signal']['type']} {r['signal']['tag']}" if r.get("signal") else "⏳ รอซิก"
-                    lines.append(
-                        f"\n• {item['name']} ({r['price']:{fmt}})\n"
-                        f"  Score B/S: {r['buy_score']}% / {r['sell_score']}% | {sig_txt}"
-                    )
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)[:4900]))
-            return
-
-        for item in list(UNIVERSAL_WATCHLIST):
-            if text_lower == item["cmd"]:
-                r = analyze_universal_smc_m15(item["symbol"], interval="15m", min_score=item.get("min_score", 75))
-                if r:
-                    fmt = ",.4f" if "=X" in item["symbol"] else ",.2f"
-                    reply_txt = (
-                        f"📌 {item['name']} [{r['profile']}] (M15)\n"
-                        f"ราคาปัจจุบัน: {r['price']:{fmt}}\n"
-                        f"มหภาค: {r['trend']}\n"
-                        f"AI Score: Buy {r['buy_score']}% | Sell {r['sell_score']}%"
-                    )
-                    if r.get("signal"):
-                        s = r["signal"]
-                        reply_txt += (
-                            f"\n━━━━━━━━━━━━━━\n"
-                            f"🔥 สัญญาณ {s['type']} {s['tag']} ({s['score']}%)\n"
-                            f"🎯 Entry: {s['entry']:{fmt}}\n"
-                            f"🛑 SL: {s['sl']:{fmt}}\n"
-                            f"✅ TP1: {s['tp1']:{fmt}} | TP2: {s['tp2']:{fmt}}"
-                        )
-                    else:
-                        reply_txt += "\nสถานะ: ยังไม่ครบเงื่อนไขเข้าเทรด ⏳"
-                else:
-                    reply_txt = f"ไม่สามารถดึงข้อมูล {item['name']} ได้ในขณะนี้"
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply_txt))
-                return
-
-        if text_lower.startswith("/upgrade"):
-            if not is_authorized_owner(user_id):
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ปฏิเสธการเข้าถึง (เฉพาะเจ้าของระบบเท่านั้น)"))
-                return
-            detail = event.message.text[8:].strip()
-            if not detail:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⚠️ กรุณาระบุรายละเอียด เช่น /upgrade เพิ่มฟังก์ชัน..."))
-                return
-            if not GITHUB_TOKEN:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ยังไม่ได้ตั้งค่าสิทธิ์ GitHub บนเซิร์ฟเวอร์"))
-                return
-            headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
-            payload = {"title": f"[UPGRADE] {detail[:60]}", "body": detail}
-            try:
-                r = requests.post("https://api.github.com/repos/totsaphol35/AI-bot/issues", json=payload, headers=headers, timeout=15)
-                if r.status_code in (200, 201):
-                    issue_num = r.json().get("number")
-                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"✅ รับคำสั่งอัปเกรดแล้ว (Issue #{issue_num}) รอรับแจ้งเตือนใน 1-2 นาทีครับ"))
-                else:
-                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"❌ สร้าง Issue ไม่สำเร็จ (Status {r.status_code})"))
-            except Exception:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ไม่สามารถเชื่อมต่อ GitHub ได้ในขณะนี้"))
-            return
-
-        if text_lower.startswith("/merge"):
-            if not is_authorized_owner(user_id):
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ปฏิเสธการเข้าถึง (เฉพาะเจ้าของระบบเท่านั้น)"))
-                return
-            parts = event.message.text.strip().split()
-            if len(parts) < 2 or not parts[1].isdigit():
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⚠️ รูปแบบคำสั่งไม่ถูกต้อง กรุณาใช้ เช่น /merge 11"))
-                return
-            pr_number = parts[1]
-            if not GITHUB_TOKEN:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ยังไม่ได้ตั้งค่าสิทธิ์ GitHub บนเซิร์ฟเวอร์"))
-                return
-            headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
-            payload = {"merge_method": "merge"}
-            try:
-                r = requests.put(f"https://api.github.com/repos/totsaphol35/AI-bot/pulls/{pr_number}/merge", json=payload, headers=headers, timeout=15)
-                if r.status_code == 200:
-                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"🚀 อนุมัติและ Merge PR #{pr_number} เรียบร้อยแล้ว Render กำลังอัปเดตใน 1-2 นาทีครับ"))
-                else:
-                    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"❌ Merge PR #{pr_number} ไม่สำเร็จ (Status {r.status_code})"))
-            except Exception:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="❌ ไม่สามารถเชื่อมต่อ GitHub ได้ในขณะนี้"))
-            return
-
-        if text_lower in ["/help", "help", "คำสั่ง"]:
-            cmds = ", ".join([i["cmd"] for i in UNIVERSAL_WATCHLIST])
-            help_txt = (
-                f"🤖 AXION QUANT CORE ({MODEL_VERSION})\n"
-                "• /dashboard — ลิงก์เปิด Web Dashboard\n"
-                "• /version — เช็กเวอร์ชันปัจจุบันและสิ่งที่แก้ล่าสุด\n"
-                "• /changelog — ดูประวัติการแก้ไขทุกเวอร์ชัน\n"
-                "• /news — สรุปทิศทางข่าว AI ทุกตัว\n"
-                "• /scan_support — สแกนแนวรับ-แนวต้าน + Breakout\n"
-                "• /summary — สรุปตลาดภาพรวม\n"
-                "• /list — ดูรายชื่อสินทรัพย์\n"
-                "• /scan — เช็กคะแนนทุกตัวพร้อมกัน\n"
-                f"• เช็กรายตัว: {cmds}\n"
-                "• /upgrade <รายละเอียด> — สั่ง AI อัปเกรดระบบ\n"
-                "• /merge <เลข_PR> — อนุมัติ Merge PR"
-            )
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=help_txt))
-
-if os.getenv("AXION_DISABLE_BG", "0") != "1":
-    scanner_thread = threading.Thread(target=background_scanner_loop, daemon=True)
-    scanner_thread.start()
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
+# 6.2 Gold Trading API (ICT-8 + Smart TP/SL + Live Win-Rate Tracker +
