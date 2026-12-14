@@ -1,7 +1,39 @@
 <!-- ==========================================
   File: templates/dashboard.html
-  UI Version: 1.13.0-snapshot-chrome-ui
+  UI Version: 1.17.0-ict8-live-winrate-ui
   Changelog:
+    - v1.17.0-ict8-live-winrate-ui (2026-12-13):
+      * Added: แถบสถานะ ICT-8 สด (M15/M5/M1 Bias, 1M OB/FVG, กรอบกลาง, คะแนน X/8),
+        แถบสถิติ Live Win Rate จริง (ไม่ย้อนหลัง — นับจากออเดอร์ที่เปิดและปิด TP/SL จริงแบบเรียลไทม์),
+        ตารางประวัติผลแพ้/ชนะทองคำพร้อมปุ่มรีเซ็ตสถิติ, และแผงปรับจูนระบบ SL คงที่ 8 จุด + Smart Swing-Capped TP (5–10 จุด)
+      * Changed: แสดงหมายเหตุการวาง TP ก่อนจุดสูง/ต่ำ M1 และสถานะ OPEN/WIN/LOSS ในการ์ดออเดอร์ทองคำ
+      * Removed: ไม่มี
+    - v1.17.0-gold-reverse-lab-ui (2026-12-12):
+      * Added: ห้องแล็บแกะเงื่อนไขสัญญาณ (Reverse-Engineering Signal Lab) ในแท็บทองคำ — วางข้อความออเดอร์จาก SIG เพื่อวิเคราะห์
+        ระยะ SL/TP, R:R, ช่วงเวลาข่าว, สภาพกราฟ EMA/RSI/ATR/Volume ณ แท่งเข้า พร้อมปุ่ม 1 คลิกนำค่าที่แกะได้มาปรับใช้กับระบบทันที,
+        แผงปรับจูนค่าพารามิเตอร์ทองคำสด (Min Score %, SL×ATR, Min SL $, RR1, RR2, Countdown, DXY/M5 Filter) และแสดงสถานะ Macro AI
+      * Changed: แก้ตัวอย่าง JSON ของ TradingView Webhook ให้ใช้โหมดคำนวณ TP1/TP2/SL อัตโนมัติจาก ATR เมื่อส่งเฉพาะ side+entry
+      * Removed: ไม่มี
+    - v1.15.0-split-gold-stock-ui (2026-12-12):
+      * Added: แยกหน้าจอออกเป็น 3 แท็บชัดเจน — [📈 ลงทุนหุ้น (Stocks M15)], [🥇 เทรดทองคำ (Gold M1 — SIG Style)]
+        และ [🚀 อัปเดตโค้ด / ไฟล์], เพิ่มโซนเทรดทองคำ XAUUSD/GC=F สไตล์ SIG_Chrome (BUY น้ำเงินใหญ่ / SELL แดงใหญ่ /
+        นับถอยหลัง 2 นาที / สวิตช์เปิด-ปิดส่งออเดอร์ทองคำ / ปุ่มทดสอบ BUY-SELL / คู่มือเชื่อมต่อ TradingView Webhook),
+        และเพิ่มปุ่มลัดเลือกหุ้นกลุ่ม 7 นางฟ้า + ETF (JEPQ, SCHG, QQQI) ในแท็บลงทุนหุ้น
+      * Changed: แยกข้อมูลและการสแกนของหุ้นกับทองคำออกจากกันชัดเจน ไม่ปะปนกัน
+      * Removed: ไม่มี
+    - v1.14.1-updater-copy-ready (2026-12-11):
+      * Added: ปุ่ม "📄 คัดลอกโค้ด" ในแถบเครื่องมือช่องโค้ด (พร้อมปุ่มลอยมุมขวาบนในช่องโค้ด),
+        ปุ่มคัดลอกในหน้าต่างยืนยัน 2 ชั้น และตัวเลือก "คัดลอกโค้ดลงคลิปบอร์ดอัตโนมัติทุกครั้งที่กดส่ง/อัปเดตโค้ด"
+        (รองรับทั้ง Clipboard API และ Fallback สำหรับเบราว์เซอร์ทุกเครื่อง)
+      * Changed: ปรับแถบสถานะให้แจ้งผลเมื่อคัดลอกโค้ดสำเร็จ
+      * Removed: ไม่มี
+    - v1.14.0-direct-web-updater-ui (2026-12-11):
+      * Added: โซน Direct Web Code & File Updater (เลือกไฟล์ปลายทางด่วน app.py / templates/dashboard.html / requirements.txt / Custom Path),
+        ช่องวางโค้ดพร้อมตัวนับบรรทัด/ขนาด + Drag & Drop อัปโหลดไฟล์พร้อมเดาปลายทางอัตโนมัติ, ปุ่มโหลดไฟล์ปัจจุบันจาก GitHub,
+        ปุ่มตรวจไวยากรณ์ก่อนอัปเดต (/api/validate-code), หน้าต่างยืนยัน 2 ชั้น (Confirm Modal) ก่อน Commit ขึ้น GitHub & Auto-Deploy,
+        แถบติดตามสถานะ Render หลังอัปเดต และตารางประวัติ Commit พร้อมปุ่มย้อนกลับ 1 คลิก (/api/rollback-file)
+      * Changed: เพิ่มปุ่มลัด "🚀 อัปเดตโค้ด" บนแถบ Header ด้านบน
+      * Removed: ไม่มี
     - v1.13.0-snapshot-chrome-ui (2026-12-11):
       * Added: โซน Active Signal Order Cards (#Order, BUY น้ำเงิน / SELL แดงตัวใหญ่,
         Entry/TP1/TP2/TP3/SL, Score %, ตัวนับถอยหลัง Countdown ทุก 1 วินาที),
@@ -20,7 +52,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Axion Quant Core — Web Dashboard v1.13.0</title>
+  <title>Axion Quant Core — Gold & Stock Dashboard v1.17.0</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
@@ -32,7 +64,7 @@
         <span class="inline-block w-3 h-3 rounded-full bg-emerald-400"></span>
         <h1 class="text-xl font-bold text-emerald-400">AXION QUANT CORE</h1>
       </div>
-      <p class="text-xs text-slate-400 mb-4">กรุณาใส่รหัสผ่านผู้ดูแลระบบเพื่อเข้าใช้งาน (v1.13.0)</p>
+      <p class="text-xs text-slate-400 mb-4">กรุณาใส่รหัสผ่านผู้ดูแลระบบเพื่อเข้าใช้งาน (v1.17.0)</p>
       <input id="passcodeInput" type="password" autocomplete="current-password" placeholder="Admin Passcode"
         onkeydown="if(event.key==='Enter') login()"
         class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:border-emerald-500" />
@@ -66,6 +98,9 @@
         <button id="testAlertBtn" onclick="sendTestAlert()" class="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 px-3 py-2 rounded-lg text-xs font-semibold">
           🔔 ทดสอบแจ้งเตือน
         </button>
+        <button onclick="openUpdaterSection()" class="bg-violet-600 hover:bg-violet-500 px-3 py-2 rounded-lg text-xs font-semibold">
+          🚀 อัปเดตโค้ด / ไฟล์
+        </button>
         <button id="scanBtn" onclick="forceScan()" class="bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-3 py-2 rounded-lg text-xs font-semibold">
           🔄 สแกนสด (Force Scan)
         </button>
@@ -83,6 +118,23 @@
       <span id="toastText"></span>
       <button onclick="document.getElementById('toastBar').classList.add('hidden')" class="text-emerald-300 hover:text-white font-bold px-2">×</button>
     </div>
+
+
+    <!-- แถบเลือกโหมดหลัก: แยกระบบลงทุนหุ้น / เทรดทองคำ / อัปเดตโค้ด ออกจากกันชัดเจน -->
+    <div class="grid grid-cols-3 gap-2 bg-slate-900 border border-slate-800 p-1.5 rounded-xl">
+      <button id="tabBtnStocks" onclick="switchMainTab('stocks')" class="py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold bg-emerald-600 text-white shadow transition">
+        📈 ลงทุนหุ้น (Stocks M15)
+      </button>
+      <button id="tabBtnGold" onclick="switchMainTab('gold')" class="py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold text-amber-300 hover:bg-slate-800 transition">
+        🥇 เทรดทองคำ (Gold M1)
+      </button>
+      <button id="tabBtnUpdater" onclick="switchMainTab('updater')" class="py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold text-violet-300 hover:bg-slate-800 transition">
+        🚀 อัปเดตโค้ด / ไฟล์
+      </button>
+    </div>
+
+    <!-- ==================== TAB 1: ลงทุนหุ้น (STOCKS M15) ==================== -->
+    <div id="tabPanelStocks" class="space-y-5">
 
     <!-- โซน 0: Active Signal Orders (สไตล์ SIG Aurum + Countdown + TP/SL + Score %) -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
@@ -151,6 +203,19 @@
         </button>
       </div>
       <p id="wlResult" class="text-xs text-slate-300"></p>
+      <div class="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+        <span class="text-slate-400">เพิ่มด่วน (7 นางฟ้า & ETF):</span>
+        <button type="button" onclick="quickAddStock('AAPL','Apple (AAPL)')" class="bg-slate-800 hover:bg-emerald-900/60 border border-slate-700 px-2 py-0.5 rounded text-slate-200">+ AAPL</button>
+        <button type="button" onclick="quickAddStock('MSFT','Microsoft (MSFT)')" class="bg-slate-800 hover:bg-emerald-900/60 border border-slate-700 px-2 py-0.5 rounded text-slate-200">+ MSFT</button>
+        <button type="button" onclick="quickAddStock('NVDA','NVIDIA (NVDA)')" class="bg-slate-800 hover:bg-emerald-900/60 border border-slate-700 px-2 py-0.5 rounded text-slate-200">+ NVDA</button>
+        <button type="button" onclick="quickAddStock('GOOGL','Alphabet (GOOGL)')" class="bg-slate-800 hover:bg-emerald-900/60 border border-slate-700 px-2 py-0.5 rounded text-slate-200">+ GOOGL</button>
+        <button type="button" onclick="quickAddStock('AMZN','Amazon (AMZN)')" class="bg-slate-800 hover:bg-emerald-900/60 border border-slate-700 px-2 py-0.5 rounded text-slate-200">+ AMZN</button>
+        <button type="button" onclick="quickAddStock('META','Meta (META)')" class="bg-slate-800 hover:bg-emerald-900/60 border border-slate-700 px-2 py-0.5 rounded text-slate-200">+ META</button>
+        <button type="button" onclick="quickAddStock('TSLA','Tesla (TSLA)')" class="bg-slate-800 hover:bg-emerald-900/60 border border-slate-700 px-2 py-0.5 rounded text-slate-200">+ TSLA</button>
+        <button type="button" onclick="quickAddStock('JEPQ','JPMorgan Nasdaq (JEPQ)')" class="bg-slate-800 hover:bg-sky-900/60 border border-slate-700 px-2 py-0.5 rounded text-sky-300">+ JEPQ</button>
+        <button type="button" onclick="quickAddStock('SCHG','Schwab Growth (SCHG)')" class="bg-slate-800 hover:bg-sky-900/60 border border-slate-700 px-2 py-0.5 rounded text-sky-300">+ SCHG</button>
+        <button type="button" onclick="quickAddStock('QQQI','NEOS Nasdaq-100 (QQQI)')" class="bg-slate-800 hover:bg-sky-900/60 border border-slate-700 px-2 py-0.5 rounded text-sky-300">+ QQQI</button>
+      </div>
       <div id="wlChips" class="flex flex-wrap gap-2 pt-1"></div>
     </div>
 
@@ -206,6 +271,359 @@
       </div>
     </div>
 
+
+
+    </div> <!-- END TAB 1: tabPanelStocks -->
+
+    <!-- ==================== TAB 2: เทรดทองคำ (GOLD M1 — SIG STYLE) ==================== -->
+    <div id="tabPanelGold" class="hidden space-y-5">
+      <!-- Gold Header & Controls -->
+      <div class="bg-gradient-to-br from-slate-900 via-slate-900 to-amber-950/30 border border-amber-500/40 rounded-2xl p-5 space-y-4 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-lg font-extrabold text-amber-400">🥇 AXION GOLD AI · เทรดทองคำ M1 (XAUUSD / GC=F)</h2>
+              <span id="goldMarketBadge" class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">CHECKING</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">
+              แยกระบบอิสระจากหุ้น 100% · ซิงค์ตรงกับส่วนขยาย <b>Axion Gold Chrome v1.1.0</b> · สแกนล่าสุด: <span id="goldLastScan" class="text-amber-300 font-mono">-</span>
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button id="goldToggleTradeBtn" onclick="toggleGoldMode('news_trade_enabled')" class="bg-sky-700 hover:bg-sky-600 px-3 py-2 rounded-lg text-xs font-bold text-white">
+              ส่งออเดอร์ทองคำ: เปิด
+            </button>
+            <button id="goldScanBtn" onclick="forceGoldScan()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-2 rounded-lg text-xs font-bold">
+              🔄 สแกนทองคำ M1 สด
+            </button>
+            <button onclick="sendGoldTest('BUY')" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-xs font-bold">
+              🔔 ทดสอบ BUY
+            </button>
+            <button onclick="sendGoldTest('SELL')" class="bg-rose-600 hover:bg-rose-500 text-white px-3 py-2 rounded-lg text-xs font-bold">
+              🔔 ทดสอบ SELL
+            </button>
+          </div>
+        </div>
+
+        <!-- Gold Live Telemetry Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5">
+            <p class="text-[11px] text-slate-400">ราคาล่าสุด (Feed: GC=F)</p>
+            <p id="goldPriceVal" class="text-2xl font-black text-amber-300 font-mono mt-1">—</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">ไทม์เฟรม M1</p>
+          </div>
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5">
+            <p class="text-[11px] text-slate-400">น้ำหนักแรงซื้อ / ขาย (M1)</p>
+            <p class="text-xl font-black font-mono mt-1">
+              <span id="goldBuyPct" class="text-blue-400">50%</span>
+              <span class="text-slate-600 text-sm">/</span>
+              <span id="goldSellPct" class="text-rose-400">50%</span>
+            </p>
+            <p class="text-[11px] text-slate-500 mt-0.5">BUY % / SELL %</p>
+          </div>
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5">
+            <p class="text-[11px] text-slate-400">เทรนด์ M1 & Macro AI</p>
+            <p id="goldTrendVal" class="text-base font-bold text-slate-200 mt-1">—</p>
+            <p id="goldMacroVal" class="text-[11px] text-sky-300 mt-0.5 truncate">กำลังเช็ก M5 & DXY...</p>
+          </div>
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5">
+            <p class="text-[11px] text-slate-400">ตั้งค่าแจ้งเตือน Discord</p>
+            <button id="goldDiscordBtn" onclick="toggleGoldMode('discord_enabled')" class="mt-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-emerald-950 text-emerald-300 border border-emerald-600/60">
+              Discord ทองคำ: เปิด
+            </button>
+          </div>
+        </div>
+
+        <!-- แถบ ICT-8 Zones & Real-Time Live Win Rate (ไม่ย้อนหลัง — นับจากผลจริง) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div class="bg-slate-950/90 border border-amber-700/40 rounded-xl p-3.5 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-amber-300">🧭 ICT-8 Live Radar (M15 / M5 / M1)</span>
+              <span id="goldScore8Badge" class="font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-emerald-300">0/8 WAIT</span>
+            </div>
+            <div class="font-mono text-slate-300">Bias: <span id="goldBiasLine" class="text-sky-300">-</span></div>
+            <div class="font-mono text-emerald-300 text-[11px] truncate" id="goldZonesLine">กำลังสแกน OB / FVG / กรอบกลาง...</div>
+          </div>
+
+          <div class="bg-slate-950/90 border border-emerald-700/40 rounded-xl p-3.5 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-emerald-400">🏆 สถิติผลจริง (Live Forward Win Rate)</span>
+              <button type="button" onclick="resetGoldStats()" class="text-[10px] text-slate-400 hover:text-rose-300 underline">รีเซ็ตสถิติ</button>
+            </div>
+            <div class="flex flex-wrap items-baseline gap-4 font-mono">
+              <div>Win Rate: <span id="goldLiveWR" class="text-xl font-black text-emerald-400">0%</span></div>
+              <div>ชนะ/แพ้: <span id="goldLiveWL" class="text-slate-200 font-bold">0W / 0L</span></div>
+              <div>สุทธิ: <span id="goldLiveNet" class="font-bold text-amber-300">0.00 จุด</span></div>
+              <div>เปิดอยู่: <span id="goldLiveOpen" class="text-sky-300 font-bold">0</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Gold Orders List (SIG_Chrome Exact Style) -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-amber-400 uppercase tracking-wider">Axion Gold AI · รายการออเดอร์ทองคำล่าสุด (นับถอยหลัง 2 นาที)</h3>
+            <span id="goldOrderCount" class="text-[11px] text-slate-400 font-mono">0 ออเดอร์</span>
+          </div>
+          <div id="goldOrdersGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div class="col-span-full text-center text-xs text-slate-500 py-6 border border-dashed border-slate-800 rounded-xl">
+              ยังไม่มีออเดอร์ทองคำ M1 — กด "🔔 ทดสอบ BUY" เพื่อลองระบบเสียงและหน้าต่างป๊อปอัปบน Chrome Extension ได้ทันที
+            </div>
+          </div>
+        </div>
+
+        <!-- ประวัติรายงานผลแพ้/ชนะจริง (Live Closed Outcomes) -->
+        <div class="bg-slate-950/85 border border-slate-800 rounded-xl p-3.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-emerald-300">📋 รายงานผลแพ้/ชนะจริงหลังชน TP / SL (Live Outcome Tracker)</h3>
+            <span class="text-[11px] text-slate-500">ตรวจสอบราคาจริงทุก 60 วินาทีและส่งรายงานเข้า Discord อัตโนมัติ</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-[11px]">
+              <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-1.5 pr-2">#</th>
+                  <th class="py-1.5 pr-2">ฝั่ง</th>
+                  <th class="py-1.5 pr-2">Entry</th>
+                  <th class="py-1.5 pr-2">TP1 / TP2 / SL</th>
+                  <th class="py-1.5 pr-2">ผลลัพธ์</th>
+                  <th class="py-1.5 pr-2">กำไร/ขาดทุน</th>
+                  <th class="py-1.5 pr-2">WR หลังปิด</th>
+                  <th class="py-1.5">เวลาปิด</th>
+                </tr>
+              </thead>
+              <tbody id="goldHistoryBody" class="divide-y divide-slate-800/60 font-mono">
+                <tr><td colspan="8" class="py-3 text-center text-slate-500">ยังไม่มีออเดอร์ที่ปิดจบ TP/SL ในรอบนี้</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- แผงปรับจูนพารามิเตอร์ทองคำสด (Live Gold Tuning) -->
+        <div class="bg-slate-950/85 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs font-bold text-amber-300">🎛️ ปรับจูนสูตร ICT-8 & Smart TP/SL ทองคำ M1 สด</h3>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="goldM15Btn" type="button" onclick="toggleGoldMode('use_m15_filter')" class="px-2.5 py-1 rounded border text-[11px] font-semibold">กรอง M15: เปิด</button>
+              <button id="goldM5Btn" type="button" onclick="toggleGoldMode('use_m5_filter')" class="px-2.5 py-1 rounded border text-[11px] font-semibold">กรอง M5: เปิด</button>
+              <button id="goldDxyBtn" type="button" onclick="toggleGoldMode('use_dxy_filter')" class="px-2.5 py-1 rounded border text-[11px] font-semibold">กรอง DXY: เปิด</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-400 block">คะแนนขั้นต่ำ (X/8)</span>
+              <input id="gCfgMinScore8" type="number" min="3" max="8" value="5" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-amber-200" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-400 block">นับถอยหลัง (นาที)</span>
+              <input id="gCfgLeadMin" type="number" min="1" max="30" value="2" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-amber-200" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-400 block">SL คงที่ (จุด/$)</span>
+              <input id="gCfgFixedSl" type="number" step="0.5" min="1" max="25" value="8.0" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-rose-300" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-400 block">TP เต็มเป้า (จุด/$)</span>
+              <input id="gCfgTargetTp" type="number" step="0.5" min="2" max="30" value="10.0" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-emerald-300" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-400 block">TP ขั้นต่ำ Swing (จุด)</span>
+              <input id="gCfgMinTp" type="number" step="0.5" min="1" max="15" value="5.0" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-emerald-300" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-slate-400 block">เผื่อก่อน Swing (จุด)</span>
+              <input id="gCfgFrontRun" type="number" step="0.05" min="0" max="2" value="0.20" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-sky-300" />
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="gCfgMsg" class="text-[11px] text-slate-400">ค่า ATR(14) ล่าสุด: <b id="goldAtrVal" class="text-slate-200 font-mono">-</b></span>
+            <button type="button" onclick="saveGoldTuning()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-1.5 rounded-lg text-xs">
+              💾 บันทึกค่าจูนทองคำ
+            </button>
+          </div>
+        </div>
+
+        <!-- ห้องแล็บแกะเงื่อนไขสัญญาณ (Black-Box Reverse-Engineering Signal Lab) -->
+        <div class="bg-slate-950/90 border border-sky-700/60 rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs font-bold text-sky-300">🧪 ห้องแล็บแกะเงื่อนไขสัญญาณ (Reverse-Engineering Signal Lab)</h3>
+              <p class="text-[11px] text-slate-400 mt-0.5">วางข้อความแจ้งเตือนที่เก็บได้จาก SIG_Chrome (10–30 ออเดอร์ขึ้นไปจะยิ่งแม่น) ระบบจะคำนวณระยะ SL/TP, R:R, ช่วงนาทีข่าว และเทียบกราฟจริง M1 (EMA/RSI/ATR/Volume) ให้อัตโนมัติ</p>
+            </div>
+            <div class="flex gap-1.5 text-[11px]">
+              <button type="button" onclick="fillReverseSample()" class="bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded text-slate-300">📋 ใส่ตัวอย่าง</button>
+              <button type="button" onclick="document.getElementById('revInput').value=''" class="bg-slate-800 hover:bg-rose-950 px-2.5 py-1 rounded text-rose-300">🧹 ล้าง</button>
+            </div>
+          </div>
+          <textarea id="revInput" rows="6" spellcheck="false"
+            placeholder="วางข้อความออเดอร์ที่คัดลอกมาจากป๊อปอัป SIG ได้หลายออเดอร์ต่อกัน เช่น&#10;Sig Aurum Ai&#10;วันที่เวลาออเดอร์ : 11/12/2026 19:28:05&#10;ทิศทางออเดอร์ : BUY&#10;จุดเข้า 2685.50&#10;TP1 2689.50&#10;TP2 2693.50&#10;SL 2682.00&#10;BUY 84%"
+            class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-400"></textarea>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input id="revFetchCtx" type="checkbox" checked class="accent-sky-500" />
+              <span>ดึงกราฟ M1 ย้อนหลัง (7 วัน) มาเทียบ EMA / RSI / ATR / Volume ณ แท่งเข้าจริง</span>
+            </label>
+            <button id="revRunBtn" type="button" onclick="runReverseAnalyze()" class="bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-lg text-xs">
+              🔬 วิเคราะห์และแกะเงื่อนไข
+            </button>
+          </div>
+
+          <div id="revOutput" class="hidden space-y-3 pt-2 border-t border-slate-800">
+            <div id="revInsights" class="bg-slate-900 border border-sky-800/60 rounded-xl p-3 text-xs text-slate-200 space-y-1"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-emerald-950/50 border border-emerald-700/50 rounded-xl p-3 text-xs">
+              <div id="revRecText" class="text-emerald-200 font-mono">-</div>
+              <button id="revApplyBtn" type="button" onclick="applyReverseRecommended()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg text-xs">
+                ⚡ นำค่าที่แกะได้มาปรับใช้กับระบบทองคำเรา
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-[11px]">
+                <thead class="text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th class="py-1.5 pr-2">เวลาไทย</th>
+                    <th class="py-1.5 pr-2">ฝั่ง</th>
+                    <th class="py-1.5 pr-2">เข้า</th>
+                    <th class="py-1.5 pr-2">SL ($)</th>
+                    <th class="py-1.5 pr-2">RR1 / RR2</th>
+                    <th class="py-1.5 pr-2">Session</th>
+                    <th class="py-1.5">สภาพกราฟ M1 ณ จุดเข้า</th>
+                  </tr>
+                </thead>
+                <tbody id="revTableBody" class="divide-y divide-slate-800/60 font-mono"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TradingView XAUUSD Spot Webhook Bridge (Auto-ATR Ready) -->
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold text-sky-300">🔗 เชื่อม TradingView (ราคา Spot XAUUSD จริง) ยิงเข้า Axion Gold Chrome</span>
+            <button type="button" onclick="copyTvWebhookJson(this)" class="bg-slate-800 hover:bg-emerald-700 text-emerald-300 hover:text-white px-2.5 py-1 rounded text-[11px] font-semibold">
+              📄 คัดลอก JSON Webhook
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400">
+            Webhook URL: <code class="text-amber-300">https://ai-bot-ag5s.onrender.com/api/gold/webhook</code> (หากส่งแค่ <code>side</code> และ <code>entry</code> ระบบจะคำนวณ TP1 / TP2 / SL จาก ATR และ R:R ที่ตั้งไว้ด้านบนให้อัตโนมัติ)
+          </p>
+          <pre id="tvWebhookSample" class="bg-slate-900 border border-slate-800 rounded-lg p-2.5 text-[11px] font-mono text-slate-300 overflow-x-auto">{"passcode":"YOUR_PASSCODE","side":"BUY","entry":{{close}},"score":85,"tf":"M1","tag":"[TV-XAUUSD]"}</pre>
+        </div>
+      </div>
+    </div> <!-- END TAB 2: tabPanelGold -->
+
+    <!-- ==================== TAB 3: อัปเดตโค้ด / ไฟล์ (UPDATER) ==================== -->
+    <div id="tabPanelUpdater" class="hidden space-y-5">
+
+    <!-- โซน 4.5: Direct Web Code & File Updater (วางโค้ด / อัปโหลดไฟล์ + ยืนยัน 2 ชั้น) -->
+    <div id="updaterSection" class="bg-slate-900 border border-violet-700/60 rounded-xl p-4 space-y-4 shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div>
+          <h2 class="text-sm font-bold text-violet-400">🚀 Direct Web Updater (อัปเดตโค้ด / อัปโหลดไฟล์ขึ้นเซิร์ฟเวอร์โดยตรง)</h2>
+          <p class="text-[11px] text-slate-400 mt-0.5">เลือกไฟล์ที่ต้องการอัปเดต → วางโค้ดหรืออัปโหลดไฟล์ → ตรวจไวยากรณ์ → กดยืนยัน (Commit ขึ้น GitHub และ Render Auto-Deploy อัตโนมัติ)</p>
+        </div>
+        <button id="toggleUpdaterBtn" onclick="toggleUpdaterBody()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg text-xs font-semibold">
+          ▾ พับเก็บ
+        </button>
+      </div>
+
+      <div id="updaterBody" class="space-y-4">
+        <!-- ขั้นที่ 1: เลือกไฟล์ปลายทาง -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-semibold text-slate-300">1. เลือกไฟล์ปลายทางบน GitHub (Target File)</label>
+            <button id="loadRepoBtn" onclick="loadCurrentRepoFile()" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 px-3 py-1 rounded-lg text-xs font-semibold">
+              📥 โหลดโค้ดปัจจุบันจาก GitHub
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="selectTargetPreset('app.py')" id="preset_app" class="target-preset px-3 py-1.5 rounded-lg text-xs font-mono border border-violet-500 bg-violet-950/70 text-violet-200 font-semibold">app.py (Backend)</button>
+            <button type="button" onclick="selectTargetPreset('templates/dashboard.html')" id="preset_dash" class="target-preset px-3 py-1.5 rounded-lg text-xs font-mono border border-slate-700 bg-slate-800 text-slate-300">templates/dashboard.html (UI)</button>
+            <button type="button" onclick="selectTargetPreset('requirements.txt')" id="preset_req" class="target-preset px-3 py-1.5 rounded-lg text-xs font-mono border border-slate-700 bg-slate-800 text-slate-300">requirements.txt</button>
+            <button type="button" onclick="selectTargetPreset('custom')" id="preset_custom" class="target-preset px-3 py-1.5 rounded-lg text-xs border border-slate-700 bg-slate-800 text-slate-300">กำหนด Path เอง...</button>
+          </div>
+          <input id="deployTargetPath" type="text" value="app.py" oninput="onTargetPathChanged()" placeholder="ระบุ Path ใน GitHub เช่น app.py หรือ templates/dashboard.html"
+            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-300 focus:outline-none focus:border-violet-400" />
+        </div>
+
+        <!-- ขั้นที่ 2: อัปโหลดไฟล์ หรือ วางโค้ด -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-semibold text-slate-300">2. อัปโหลดไฟล์ หรือ วางโค้ดที่ต้องการอัปเดต</label>
+            <div class="flex flex-wrap items-center gap-2 text-[11px]">
+              <span id="codeStats" class="font-mono text-slate-400">0 บรรทัด · 0.0 KB</span>
+              <button id="copyCodeBtn" type="button" onclick="copyUpdaterCode(this)" class="bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1 rounded text-white font-semibold">📄 คัดลอกโค้ด</button>
+              <button type="button" onclick="pasteCodeFromClipboard()" class="bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded text-slate-200">📋 วางจากคลิปบอร์ด</button>
+              <button type="button" onclick="clearUpdaterCode()" class="bg-slate-800 hover:bg-rose-950 text-rose-300 px-2.5 py-1 rounded">🧹 ล้างช่อง</button>
+            </div>
+          </div>
+
+          <!-- Drag & Drop File Zone -->
+          <div id="dropZone"
+            onclick="document.getElementById('deployFileInput').click()"
+            ondragover="event.preventDefault(); this.classList.add('border-violet-400','bg-violet-950/30')"
+            ondragleave="this.classList.remove('border-violet-400','bg-violet-950/30')"
+            ondrop="handleFileDrop(event)"
+            class="cursor-pointer border-2 border-dashed border-slate-700 hover:border-violet-500/80 rounded-xl p-4 text-center transition bg-slate-950/60">
+            <input id="deployFileInput" type="file" accept=".py,.html,.css,.js,.txt,.json,.md,.yml,.yaml" onchange="handleFileSelect(event)" class="hidden" />
+            <p class="text-xs text-slate-300 font-semibold">📂 คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวางที่นี่</p>
+            <p id="uploadedFileLabel" class="text-[11px] text-slate-500 mt-1">รองรับ .py, .html, .js, .css, .txt, .json, .md (ระบบจะเดาไฟล์ปลายทางให้อัตโนมัติจากชื่อไฟล์)</p>
+          </div>
+
+          <!-- Code Editor Textarea พร้อมปุ่มคัดลอกมุมขวาบน -->
+          <div class="relative">
+            <button id="copyCodeFloatBtn" type="button" onclick="copyUpdaterCode(this)"
+              class="absolute top-2.5 right-2.5 z-10 bg-slate-800/90 hover:bg-emerald-700 border border-slate-600 hover:border-emerald-500 text-slate-200 hover:text-white px-2.5 py-1 rounded-md text-[11px] font-semibold backdrop-blur transition">
+              📄 คัดลอก
+            </button>
+            <textarea id="deployCodeInput" rows="12" spellcheck="false" oninput="updateCodeStats()"
+              placeholder="วางโค้ดฉบับเต็มที่นี่ หรืออัปโหลดไฟล์จากกล่องด้านบน..."
+              class="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 pr-24 text-xs font-mono text-slate-200 leading-relaxed focus:outline-none focus:border-violet-400"></textarea>
+          </div>
+        </div>
+
+        <!-- ขั้นที่ 3: Commit Message & ปุ่มตรวจสอบ / ยืนยัน -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
+          <div class="md:col-span-2 space-y-1">
+            <label class="text-xs font-semibold text-slate-300">3. หมายเหตุการอัปเดต (Commit Message)</label>
+            <input id="deployCommitMsg" type="text" placeholder="เช่น อัปเดต app.py เป็น v1.14.1 เพิ่มฟีเจอร์..."
+              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-violet-400" />
+          </div>
+          <div class="flex gap-2">
+            <button id="validateBtn" type="button" onclick="runPreCheck(false)" class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-300 font-semibold py-2 px-3 rounded-lg text-xs">
+              🔍 ตรวจโค้ด
+            </button>
+            <button id="openConfirmBtn" type="button" onclick="runPreCheck(true)" class="flex-1 bg-violet-600 hover:bg-violet-500 text-white font-bold py-2 px-3 rounded-lg text-xs shadow">
+              🚀 ยืนยันอัปเดต
+            </button>
+          </div>
+        </div>
+
+        <!-- กล่องแสดงผลการตรวจโค้ด / สถานะ Deploy -->
+        <div id="updaterStatusBox" class="hidden rounded-xl p-3 text-xs space-y-1 border"></div>
+
+        <!-- แถบติดตาม Render Auto-Deploy หลังอัปเดต -->
+        <div id="deployTracker" class="hidden bg-sky-950/60 border border-sky-700/60 rounded-xl p-3 text-xs space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="deployTrackerText" class="text-sky-200 font-semibold">⏳ กำลังรอ Render Auto-Deploy เวอร์ชันใหม่...</span>
+            <button onclick="checkLiveBackendVersion()" class="bg-sky-700 hover:bg-sky-600 text-white px-2.5 py-1 rounded text-[11px] font-semibold">
+              🔄 เช็กสถานะเซิร์ฟเวอร์ตอนนี้
+            </button>
+          </div>
+        </div>
+
+        <!-- ประวัติ Commit ล่าสุด + ปุ่ม Rollback -->
+        <div class="pt-3 border-t border-slate-800 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-300">🕘 ประวัติการอัปเดตล่าสุดบน GitHub (และย้อนเวอร์ชัน 1 คลิก)</h3>
+            <button type="button" onclick="loadDeployHistory()" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold">🔄 โหลดประวัติ</button>
+          </div>
+          <div id="deployHistoryList" class="space-y-1.5 text-xs text-slate-400">
+            <div class="text-[11px] text-slate-500">กด "🔄 โหลดประวัติ" เพื่อดูรายการ Commit ล่าสุดบน GitHub</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- โซน 5: One-Command Upgrade & Merge -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
       <h2 class="text-sm font-bold text-amber-400">⚙️ One-Command Upgrade (สั่งแก้โค้ด / อนุมัติ Merge PR)</h2>
@@ -225,6 +643,7 @@
       </div>
       <p id="cmdResult" class="text-xs text-slate-300"></p>
     </div>
+    </div> <!-- END TAB 3: tabPanelUpdater -->
   </div>
 
   <!-- Changelog Modal -->
@@ -238,8 +657,46 @@
     </div>
   </div>
 
+
+  <!-- 2-Step Deploy Confirmation Modal -->
+  <div id="deployConfirmModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-violet-500/70 rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-violet-300">🛡️ ยืนยันการอัปเดตไฟล์ขึ้นระบบจริง</h3>
+        <button onclick="closeDeployConfirm()" class="text-slate-400 hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <div class="space-y-2 text-xs text-slate-300">
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5 font-mono">
+          <div><span class="text-slate-400">ไฟล์ปลายทาง:</span> <span id="cfmPath" class="text-emerald-400 font-bold">-</span></div>
+          <div><span class="text-slate-400">ขนาดโค้ด:</span> <span id="cfmStats" class="text-slate-200">-</span></div>
+          <div><span class="text-slate-400">Commit Msg:</span> <span id="cfmMsg" class="text-amber-300">-</span></div>
+          <div><span class="text-slate-400">ผลตรวจไวยากรณ์:</span> <span id="cfmCheck" class="text-emerald-400 font-bold">ผ่าน ✅</span></div>
+        </div>
+        <div id="cfmWarnBox" class="hidden bg-amber-950/70 border border-amber-600/60 rounded-xl p-3 text-amber-200 space-y-1"></div>
+        <label class="flex items-center gap-2 text-xs text-slate-200 bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2 cursor-pointer select-none">
+          <input id="autoCopyOnDeploy" type="checkbox" checked class="accent-emerald-500 w-4 h-4" />
+          <span>📄 คัดลอกโค้ดชุดนี้ลงคลิปบอร์ดอัตโนมัติเมื่อกดยืนยันส่งโค้ด</span>
+        </label>
+        <p class="text-[11px] text-slate-400">เมื่อกดยืนยัน ระบบจะ Commit โค้ดขึ้น GitHub ทันที และ Render จะรีบูตเพื่อใช้งานเวอร์ชันใหม่ภายใน 1–2 นาที</p>
+      </div>
+      <div class="flex flex-wrap gap-2 justify-between items-center pt-2">
+        <button type="button" onclick="copyUpdaterCode(this)" class="bg-slate-800 hover:bg-emerald-700 border border-slate-700 text-emerald-300 hover:text-white px-3 py-2 rounded-lg text-xs font-semibold">
+          📄 คัดลอกโค้ดชุดนี้
+        </button>
+        <div class="flex gap-2">
+          <button type="button" onclick="closeDeployConfirm()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-lg text-xs font-semibold">
+            ยกเลิก
+          </button>
+          <button id="confirmDeployBtn" type="button" onclick="executeDeployFile()" class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-xs font-bold">
+            ✅ ยืนยันอัปเดตขึ้นเซิร์ฟเวอร์ทันที
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
-    const UI_VERSION = "1.13.0-snapshot-chrome-ui";
+    const UI_VERSION = "1.17.0-ict8-live-winrate-ui";
     document.getElementById("uiVersion").innerText = UI_VERSION;
 
     let savedPass = sessionStorage.getItem("axion_pass") || "";
@@ -713,10 +1170,10 @@
         document.getElementById("loginBox").classList.add("hidden");
         document.getElementById("mainApp").classList.remove("hidden");
 
-        await Promise.all([pollSnapshot(), loadLogs()]);
+        await Promise.all([pollSnapshot(), pollGoldSnapshot(), loadLogs()]);
         if (pollTimer) clearInterval(pollTimer);
         if (countdownTimer) clearInterval(countdownTimer);
-        pollTimer = setInterval(pollSnapshot, 15000);
+        pollTimer = setInterval(() => { pollSnapshot(); pollGoldSnapshot(); }, 10000);
         countdownTimer = setInterval(tickCountdowns, 1000);
       } catch (err) {
         showLoginError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง");
@@ -790,6 +1247,576 @@
         document.getElementById("cmdResult").innerText = "❌ อนุมัติ PR ไม่สำเร็จ กรุณาลองใหม่";
       }
     }
-  </script>
-</body>
-</html>
+
+    // ==========================================
+    // Direct Web Code & File Updater Logic (v1.14.0)
+    // ==========================================
+    let updaterExpanded = true;
+    let pendingDeployData = null;
+
+    function openUpdaterSection() {
+      switchMainTab("updater");
+      if (!updaterExpanded) toggleUpdaterBody();
+      loadDeployHistory();
+    }
+
+    function toggleUpdaterBody() {
+      updaterExpanded = !updaterExpanded;
+      const body = document.getElementById("updaterBody");
+      const btn = document.getElementById("toggleUpdaterBtn");
+      if (updaterExpanded) {
+        body.classList.remove("hidden");
+        btn.innerText = "▾ พับเก็บ";
+      } else {
+        body.classList.add("hidden");
+        btn.innerText = "▸ กางออก";
+      }
+    }
+
+    function selectTargetPreset(preset) {
+      const pathInput = document.getElementById("deployTargetPath");
+      const msgInput = document.getElementById("deployCommitMsg");
+      document.querySelectorAll(".target-preset").forEach(el => {
+        el.className = "target-preset px-3 py-1.5 rounded-lg text-xs font-mono border border-slate-700 bg-slate-800 text-slate-300";
+      });
+      const activeCls = "target-preset px-3 py-1.5 rounded-lg text-xs font-mono border border-violet-500 bg-violet-950/70 text-violet-200 font-semibold";
+      if (preset === "app.py") {
+        document.getElementById("preset_app").className = activeCls;
+        pathInput.value = "app.py";
+      } else if (preset === "templates/dashboard.html") {
+        document.getElementById("preset_dash").className = activeCls;
+        pathInput.value = "templates/dashboard.html";
+      } else if (preset === "requirements.txt") {
+        document.getElementById("preset_req").className = activeCls;
+        pathInput.value = "requirements.txt";
+      } else {
+        document.getElementById("preset_custom").className = activeCls;
+        pathInput.focus();
+      }
+      if (!msgInput.value.trim() || msgInput.value.startsWith("Update ")) {
+        msgInput.value = `Update ${pathInput.value.trim() || "file"} via Web Updater`;
+      }
+    }
+
+    function onTargetPathChanged() {
+      const p = document.getElementById("deployTargetPath").value.trim();
+      const msgInput = document.getElementById("deployCommitMsg");
+      if (!msgInput.value.trim() || msgInput.value.startsWith("Update ")) {
+        msgInput.value = `Update ${p || "file"} via Web Updater`;
+      }
+    }
+
+    function updateCodeStats() {
+      const code = document.getElementById("deployCodeInput").value || "";
+      const lines = code ? code.split(/\r?\n/).length : 0;
+      const kb = (new Blob([code]).size / 1024).toFixed(1);
+      document.getElementById("codeStats").innerText = `${lines.toLocaleString()} บรรทัด · ${kb} KB`;
+    }
+
+    function clearUpdaterCode() {
+      document.getElementById("deployCodeInput").value = "";
+      document.getElementById("deployFileInput").value = "";
+      document.getElementById("uploadedFileLabel").innerText = "รองรับ .py, .html, .js, .css, .txt, .json, .md (ระบบจะเดาไฟล์ปลายทางให้อัตโนมัติจากชื่อไฟล์)";
+      document.getElementById("updaterStatusBox").classList.add("hidden");
+      updateCodeStats();
+    }
+
+    async function copyTextToClipboard(text) {
+      if (!text) return false;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (_) {}
+      try {
+        const tmp = document.createElement("textarea");
+        tmp.value = text;
+        tmp.setAttribute("readonly", "");
+        tmp.style.position = "fixed";
+        tmp.style.opacity = "0";
+        document.body.appendChild(tmp);
+        tmp.select();
+        tmp.setSelectionRange(0, text.length);
+        const ok = document.execCommand("copy");
+        document.body.removeChild(tmp);
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function copyUpdaterCode(btnEl) {
+      const code = document.getElementById("deployCodeInput").value || "";
+      if (!code.trim()) {
+        showUpdaterStatus("warn", "⚠️ ยังไม่มีโค้ดในช่องให้คัดลอก");
+        return false;
+      }
+      const ok = await copyTextToClipboard(code);
+      if (ok) {
+        const lines = code.split(/\r?\n/).length;
+        showToast(`📄 คัดลอกโค้ดลงคลิปบอร์ดแล้ว (${lines.toLocaleString()} บรรทัด)`);
+        if (btnEl) {
+          const orig = btnEl.dataset.origLabel || btnEl.innerText;
+          btnEl.dataset.origLabel = orig;
+          btnEl.innerText = "✅ คัดลอกแล้ว!";
+          setTimeout(() => { btnEl.innerText = orig; }, 1800);
+        }
+        return true;
+      }
+      showUpdaterStatus("warn", "⚠️ เบราว์เซอร์บล็อกการคัดลอกอัตโนมัติ กรุณาคลิกในช่องโค้ดแล้วกด Ctrl+A และ Ctrl+C");
+      return false;
+    }
+
+    async function pasteCodeFromClipboard() {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          document.getElementById("deployCodeInput").value = text;
+          updateCodeStats();
+          showUpdaterStatus("ok", "📋 วางโค้ดจากคลิปบอร์ดเรียบร้อย กด '🔍 ตรวจโค้ด' หรือ '🚀 ยืนยันอัปเดต' ได้เลย");
+        }
+      } catch (_) {
+        showUpdaterStatus("warn", "⚠️ เบราว์เซอร์ไม่อนุญาตให้อ่านคลิปบอร์ดอัตโนมัติ กรุณาคลิกในช่องโค้ดแล้วกด Ctrl+V เพื่อวาง");
+      }
+    }
+
+    function autoDetectTargetFromFilename(fname) {
+      const low = String(fname || "").toLowerCase();
+      if (low.endsWith(".py") && low.includes("app")) {
+        selectTargetPreset("app.py");
+      } else if (low.endsWith(".html") && low.includes("dashboard")) {
+        selectTargetPreset("templates/dashboard.html");
+      } else if (low === "requirements.txt") {
+        selectTargetPreset("requirements.txt");
+      }
+    }
+
+    function loadFileObject(file) {
+      if (!file) return;
+      if (file.size > 1500000) {
+        showUpdaterStatus("err", "❌ ไฟล์มีขนาดใหญ่เกิน 1.5 MB");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        const text = String(ev.target.result || "");
+        document.getElementById("deployCodeInput").value = text;
+        autoDetectTargetFromFilename(file.name);
+        document.getElementById("uploadedFileLabel").innerText = `✅ โหลดไฟล์แล้ว: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+        document.getElementById("deployCommitMsg").value = `Update ${document.getElementById("deployTargetPath").value.trim()} (${file.name})`;
+        updateCodeStats();
+        runPreCheck(false);
+      };
+      reader.readAsText(file, "UTF-8");
+    }
+
+    function handleFileSelect(event) {
+      const file = event.target.files && event.target.files[0];
+      loadFileObject(file);
+    }
+
+    function handleFileDrop(event) {
+      event.preventDefault();
+      document.getElementById("dropZone").classList.remove("border-violet-400", "bg-violet-950/30");
+      const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+      loadFileObject(file);
+    }
+
+    function showUpdaterStatus(kind, htmlMsg) {
+      const box = document.getElementById("updaterStatusBox");
+      box.classList.remove("hidden");
+      if (kind === "ok") {
+        box.className = "rounded-xl p-3 text-xs space-y-1 border border-emerald-600/60 bg-emerald-950/60 text-emerald-200";
+      } else if (kind === "warn") {
+        box.className = "rounded-xl p-3 text-xs space-y-1 border border-amber-600/60 bg-amber-950/60 text-amber-200";
+      } else {
+        box.className = "rounded-xl p-3 text-xs space-y-1 border border-rose-600/70 bg-rose-950/70 text-rose-200";
+      }
+      box.innerHTML = htmlMsg;
+    }
+
+    async function loadCurrentRepoFile() {
+      const path = document.getElementById("deployTargetPath").value.trim();
+      if (!path) return;
+      const btn = document.getElementById("loadRepoBtn");
+      btn.disabled = true;
+      btn.innerText = "⏳ กำลังโหลดจาก GitHub...";
+      try {
+        const res = await fetch(`/api/repo-file?path=${encodeURIComponent(path)}`, {
+          headers: { "X-Passcode": savedPass }
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          document.getElementById("deployCodeInput").value = data.content || "";
+          document.getElementById("deployCommitMsg").value = `Update ${path} via Web Updater`;
+          updateCodeStats();
+          showUpdaterStatus("ok", `📥 โหลดไฟล์ <b>${escapeHtml(data.path)}</b> ปัจจุบันจาก GitHub แล้ว (${data.lines} บรรทัด · SHA: <code>${escapeHtml(String(data.sha || "").slice(0, 7))}</code>)`);
+        } else {
+          showUpdaterStatus("err", escapeHtml(data.message || "❌ โหลดไฟล์ไม่สำเร็จ"));
+        }
+      } catch (_) {
+        showUpdaterStatus("err", "❌ ติดต่อเซิร์ฟเวอร์ไม่สำเร็จ");
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "📥 โหลดโค้ดปัจจุบันจาก GitHub";
+      }
+    }
+
+    async function runPreCheck(openConfirmAfter) {
+      const path = document.getElementById("deployTargetPath").value.trim();
+      const content = document.getElementById("deployCodeInput").value;
+      const commitMsg = document.getElementById("deployCommitMsg").value.trim() || `Update ${path} via Web Updater`;
+      if (!path) {
+        showUpdaterStatus("err", "❌ กรุณาระบุชื่อไฟล์ปลายทางก่อน");
+        return;
+      }
+      if (!content.trim()) {
+        showUpdaterStatus("err", "❌ ช่องโค้ดยังว่างอยู่ กรุณาวางโค้ดหรืออัปโหลดไฟล์ก่อน");
+        return;
+      }
+
+      const vBtn = document.getElementById("validateBtn");
+      vBtn.disabled = true;
+      try {
+        const res = await fetch("/api/validate-code", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
+          body: JSON.stringify({ path, content })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          const errs = (data.errors || [data.message || "ตรวจโค้ดไม่ผ่าน"]).map(e => `<div>• ${escapeHtml(e)}</div>`).join("");
+          showUpdaterStatus("err", `<div class="font-bold">❌ พบข้อผิดพลาดในโค้ด (ไม่อนุญาตให้อัปเดตเพื่อป้องกันระบบล่ม):</div>${errs}`);
+          return;
+        }
+
+        const warns = data.warnings || [];
+        const stats = data.stats || { lines: 0, bytes: 0 };
+        const statStr = `${stats.lines.toLocaleString()} บรรทัด · ${(stats.bytes / 1024).toFixed(1)} KB`;
+        if (warns.length > 0) {
+          const wHtml = warns.map(w => `<div>• ${escapeHtml(w)}</div>`).join("");
+          showUpdaterStatus("warn", `<div class="font-bold">⚠️ ผ่านการตรวจไวยากรณ์ (${statStr}) แต่มีคำเตือน:</div>${wHtml}`);
+        } else {
+          showUpdaterStatus("ok", `<div class="font-bold">✅ โค้ดผ่านการตรวจสอบสมบูรณ์ (${escapeHtml(data.path)} · ${statStr}) พร้อมอัปเดตขึ้นระบบ</div>`);
+        }
+
+        if (openConfirmAfter) {
+          pendingDeployData = { path: data.path, content, commit_message: commitMsg, stats, warnings: warns };
+          document.getElementById("cfmPath").innerText = data.path;
+          document.getElementById("cfmStats").innerText = statStr;
+          document.getElementById("cfmMsg").innerText = commitMsg;
+          document.getElementById("cfmCheck").innerText = warns.length ? "ผ่าน (มีคำเตือน ⚠️)" : "ผ่านสมบูรณ์ ✅";
+          const warnBox = document.getElementById("cfmWarnBox");
+          if (warns.length) {
+            warnBox.innerHTML = `<div class="font-bold">⚠️ คำเตือนก่อนอัปเดต:</div>` + warns.map(w => `<div>• ${escapeHtml(w)}</div>`).join("");
+            warnBox.classList.remove("hidden");
+          } else {
+            warnBox.classList.add("hidden");
+          }
+          document.getElementById("deployConfirmModal").classList.remove("hidden");
+        }
+      } catch (_) {
+        showUpdaterStatus("err", "❌ ไม่สามารถเรียกตรวจสอบโค้ดได้ กรุณาลองใหม่");
+      } finally {
+        vBtn.disabled = false;
+      }
+    }
+
+    function closeDeployConfirm() {
+      document.getElementById("deployConfirmModal").classList.add("hidden");
+    }
+
+    async function executeDeployFile() {
+      if (!pendingDeployData) return;
+      const autoCopyEl = document.getElementById("autoCopyOnDeploy");
+      let autoCopied = false;
+      if (autoCopyEl && autoCopyEl.checked) {
+        autoCopied = await copyTextToClipboard(pendingDeployData.content);
+      }
+      const btn = document.getElementById("confirmDeployBtn");
+      btn.disabled = true;
+      btn.innerText = "⏳ กำลัง Commit ขึ้น GitHub...";
+      try {
+        const res = await fetch("/api/deploy-file", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
+          body: JSON.stringify({
+            path: pendingDeployData.path,
+            content: pendingDeployData.content,
+            commit_message: pendingDeployData.commit_message
+          })
+        });
+        const data = await res.json();
+        closeDeployConfirm();
+        if (res.ok && data.ok) {
+          const linkHtml = data.commit_url
+            ? ` <a href="${escapeHtml(data.commit_url)}" target="_blank" class="underline text-sky-300 font-semibold">ดู Commit บน GitHub ↗</a>`
+            : "";
+          const copyNote = autoCopied ? ' <span class="text-emerald-300 font-semibold">(📄 คัดลอกโค้ดสำรองลงคลิปบอร์ดแล้ว)</span>' : "";
+          showUpdaterStatus("ok", `<div>${escapeHtml(data.message)}${copyNote}${linkHtml}</div>`);
+          showToast(`🚀 อัปเดต ${data.path} สำเร็จ! Render กำลัง Auto-Deploy ภายใน 1–2 นาที`);
+          startDeployTracker(data.path, data.commit_sha);
+          loadDeployHistory();
+        } else {
+          showUpdaterStatus("err", escapeHtml(data.message || "❌ อัปเดตไม่สำเร็จ"));
+        }
+      } catch (_) {
+        closeDeployConfirm();
+        showUpdaterStatus("err", "❌ ส่งคำสั่งอัปเดตไม่สำเร็จ กรุณาลองใหม่");
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "✅ ยืนยันอัปเดตขึ้นเซิร์ฟเวอร์ทันที";
+      }
+    }
+
+    function startDeployTracker(path, sha) {
+      const box = document.getElementById("deployTracker");
+      const txt = document.getElementById("deployTrackerText");
+      box.classList.remove("hidden");
+      txt.innerText = `⏳ ส่งไฟล์ ${path} (${String(sha || "").slice(0, 7)}) ขึ้น GitHub แล้ว — รอ Render Auto-Deploy ~1–2 นาที จากนั้นกด Ctrl+Shift+R`;
+    }
+
+    async function checkLiveBackendVersion() {
+      const txt = document.getElementById("deployTrackerText");
+      txt.innerText = "⏳ กำลังเช็กสถานะเซิร์ฟเวอร์...";
+      try {
+        const res = await fetch("/api/auth", { headers: { "X-Passcode": savedPass } });
+        if (res.ok) {
+          const d = await res.json();
+          document.getElementById("sysVersion").innerText = d.version || "-";
+          txt.innerText = `✅ เซิร์ฟเวอร์ออนไลน์อยู่ (Backend ปัจจุบัน: ${d.version}) — หากอัปเดตหน้าเว็บให้กด Ctrl+Shift+R`;
+        } else {
+          txt.innerText = "⏳ Render กำลังรีสตาร์ทเพื่อสลับเวอร์ชันใหม่ ลองกดเช็กอีกครั้งใน 15 วินาที...";
+        }
+      } catch (_) {
+        txt.innerText = "⏳ Render กำลังสลับเซิร์ฟเวอร์ (Rebuilding)... ลองกดเช็กอีกครั้งใน 15–30 วินาที";
+      }
+    }
+
+    async function loadDeployHistory() {
+      const listEl = document.getElementById("deployHistoryList");
+      listEl.innerHTML = '<div class="text-[11px] text-slate-500">กำลังโหลดประวัติ Commit จาก GitHub...</div>';
+      try {
+        const res = await fetch("/api/deploy-history", { headers: { "X-Passcode": savedPass } });
+        const data = await res.json();
+        const commits = (data && Array.isArray(data.commits)) ? data.commits : [];
+        if (!commits.length) {
+          listEl.innerHTML = `<div class="text-[11px] text-slate-500">${escapeHtml(data.message || "ไม่พบประวัติ Commit")}</div>`;
+          return;
+        }
+        const curPath = document.getElementById("deployTargetPath").value.trim() || "app.py";
+        listEl.innerHTML = commits.slice(0, 5).map(c => `
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <a href="${escapeHtml(c.url)}" target="_blank" class="font-mono text-violet-300 hover:underline font-bold">${escapeHtml(c.short_sha)}</a>
+                <span class="text-slate-200 truncate">${escapeHtml(c.message)}</span>
+              </div>
+              <div class="text-[10px] text-slate-500 font-mono">${escapeHtml(formatLogTime(c.date))} · ${escapeHtml(c.author)}</div>
+            </div>
+            <button type="button" onclick="rollbackToCommit('${escapeHtml(c.sha)}','${escapeHtml(c.short_sha)}')"
+              class="bg-slate-800 hover:bg-amber-900/70 text-amber-300 border border-slate-700 px-2.5 py-1 rounded text-[11px] whitespace-nowrap">
+              ⏪ ย้อน ${escapeHtml(curPath)}
+            </button>
+          </div>
+        `).join("");
+      } catch (_) {
+        listEl.innerHTML = '<div class="text-[11px] text-rose-400">โหลดประวัติ Commit ไม่สำเร็จ</div>';
+      }
+    }
+
+    async function rollbackToCommit(sha, shortSha) {
+      const path = document.getElementById("deployTargetPath").value.trim();
+      if (!path) return;
+      if (!confirm(`ยืนยันย้อนไฟล์ "${path}" กลับไปใช้เวอร์ชันใน Commit ${shortSha} ใช่ไหม?`)) return;
+      showUpdaterStatus("warn", `⏳ กำลังย้อนไฟล์ ${escapeHtml(path)} กลับไปยัง ${escapeHtml(shortSha)}...`);
+      try {
+        const res = await fetch("/api/rollback-file", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
+          body: JSON.stringify({ path, target_commit_sha: sha })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          showUpdaterStatus("ok", escapeHtml(data.message));
+          showToast(data.message);
+          loadDeployHistory();
+        } else {
+          showUpdaterStatus("err", escapeHtml(data.message || "❌ ย้อนเวอร์ชันไม่สำเร็จ"));
+        }
+      } catch (_) {
+        showUpdaterStatus("err", "❌ ติดต่อเซิร์ฟเวอร์ไม่สำเร็จ");
+      }
+    }
+
+
+    // ==========================================
+    // Dual-System Tabs + Gold M1 Trading Logic (v1.15.0)
+    // ==========================================
+    let activeMainTab = "stocks";
+    let goldModes = { sig_ai_trade_enabled: true, news_trade_enabled: true, discord_enabled: true };
+    let lastGoldFp = "";
+
+    function switchMainTab(tab) {
+      activeMainTab = tab;
+      const panels = {
+        stocks: document.getElementById("tabPanelStocks"),
+        gold: document.getElementById("tabPanelGold"),
+        updater: document.getElementById("tabPanelUpdater")
+      };
+      const btns = {
+        stocks: document.getElementById("tabBtnStocks"),
+        gold: document.getElementById("tabBtnGold"),
+        updater: document.getElementById("tabBtnUpdater")
+      };
+      Object.keys(panels).forEach(k => {
+        if (panels[k]) panels[k].classList.toggle("hidden", k !== tab);
+      });
+      btns.stocks.className = tab === "stocks"
+        ? "py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold bg-emerald-600 text-white shadow transition"
+        : "py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold text-emerald-300 hover:bg-slate-800 transition";
+      btns.gold.className = tab === "gold"
+        ? "py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold bg-amber-500 text-slate-950 shadow transition"
+        : "py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold text-amber-300 hover:bg-slate-800 transition";
+      btns.updater.className = tab === "updater"
+        ? "py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold bg-violet-600 text-white shadow transition"
+        : "py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold text-violet-300 hover:bg-slate-800 transition";
+
+      if (tab === "gold") pollGoldSnapshot();
+      if (tab === "updater") loadDeployHistory();
+    }
+
+    async function quickAddStock(symbol, name) {
+      document.getElementById("wlSymbol").value = symbol;
+      document.getElementById("wlName").value = name;
+      await addWatchlist();
+    }
+
+    function paintGoldModes(modes) {
+      goldModes = { ...goldModes, ...(modes || {}) };
+      const tBtn = document.getElementById("goldToggleTradeBtn");
+      if (tBtn) {
+        const on = goldModes.news_trade_enabled !== false;
+        tBtn.innerText = on ? "ส่งออเดอร์ทองคำ: เปิด" : "ส่งออเดอร์ทองคำ: ปิด";
+        tBtn.className = on
+          ? "bg-blue-600 hover:bg-blue-500 px-3 py-2 rounded-lg text-xs font-bold text-white"
+          : "bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs font-bold text-slate-400 border border-slate-700";
+      }
+      const dBtn = document.getElementById("goldDiscordBtn");
+      if (dBtn) {
+        const on = goldModes.discord_enabled !== false;
+        dBtn.innerText = on ? "Discord ทองคำ: เปิด" : "Discord ทองคำ: ปิด";
+        dBtn.className = on
+          ? "mt-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-emerald-950 text-emerald-300 border border-emerald-600/60"
+          : "mt-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-slate-900 text-slate-500 border border-slate-700";
+      }
+      const m5Btn = document.getElementById("goldM5Btn");
+      if (m5Btn) {
+        const on = goldModes.use_m5_filter !== false;
+        m5Btn.innerText = on ? "กรอง M5: เปิด" : "กรอง M5: ปิด";
+        m5Btn.className = on
+          ? "px-2.5 py-1 rounded border border-emerald-600/70 bg-emerald-950/70 text-emerald-300 text-[11px] font-semibold"
+          : "px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-slate-500 text-[11px] font-semibold";
+      }
+      const dxyBtn = document.getElementById("goldDxyBtn");
+      if (dxyBtn) {
+        const on = goldModes.use_dxy_filter !== false;
+        dxyBtn.innerText = on ? "กรอง DXY: เปิด" : "กรอง DXY: ปิด";
+        dxyBtn.className = on
+          ? "px-2.5 py-1 rounded border border-emerald-600/70 bg-emerald-950/70 text-emerald-300 text-[11px] font-semibold"
+          : "px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-slate-500 text-[11px] font-semibold";
+      }
+      // ซิงค์ช่องตัวเลขเฉพาะตอนผู้ใช้ไม่ได้โฟกัสพิมพ์อยู่
+      const activeId = document.activeElement ? document.activeElement.id : "";
+      const syncNum = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val != null && activeId !== id) el.value = val;
+      };
+      const m15Btn = document.getElementById("goldM15Btn");
+      if (m15Btn) {
+        const on = goldModes.use_m15_filter !== false;
+        m15Btn.innerText = on ? "กรอง M15: เปิด" : "กรอง M15: ปิด";
+        m15Btn.className = on
+          ? "px-2.5 py-1 rounded border border-emerald-600/70 bg-emerald-950/70 text-emerald-300 text-[11px] font-semibold"
+          : "px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-slate-500 text-[11px] font-semibold";
+      }
+      syncNum("gCfgMinScore8", goldModes.min_score_8);
+      syncNum("gCfgLeadMin", goldModes.lead_min);
+      syncNum("gCfgFixedSl", goldModes.fixed_sl_pts);
+      syncNum("gCfgTargetTp", goldModes.target_tp_pts);
+      syncNum("gCfgMinTp", goldModes.min_tp_pts);
+      syncNum("gCfgFrontRun", goldModes.swing_front_run);
+    }
+
+    async function toggleGoldMode(key) {
+      const nextVal = !(goldModes[key] !== false);
+      try {
+        const res = await fetch("/api/gold/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Passcode": savedPass },
+          body: JSON.stringify({ [key]: nextVal })
+        });
+        const data = await res.json();
+        if (res.ok && data.trade_modes) {
+          paintGoldModes(data.trade_modes);
+          showToast(`🥇 อัปเดตโหมดทองคำ (${key}) เป็น ${nextVal ? "เปิด" : "ปิด"} แล้ว`);
+        }
+      } catch (_) {}
+    }
+
+    function renderGoldOrders(plans) {
+      const grid = document.getElementById("goldOrdersGrid");
+      const list = Array.isArray(plans) ? plans.slice().reverse() : [];
+      document.getElementById("goldOrderCount").innerText = `${list.length} ออเดอร์`;
+
+      if (goldModes.news_trade_enabled === false) {
+        grid.innerHTML = '<div class="col-span-full text-center text-xs text-slate-400 py-6 border border-dashed border-slate-800 rounded-xl">ส่งออเดอร์ทองคำปิดอยู่</div>';
+        return;
+      }
+      if (!list.length) {
+        grid.innerHTML = '<div class="col-span-full text-center text-xs text-slate-500 py-6 border border-dashed border-slate-800 rounded-xl">ยังไม่มีออเดอร์ทองคำ M1 — กด "🔔 ทดสอบ BUY" เพื่อลองระบบเสียงและหน้าต่างป๊อปอัปได้ทันที</div>';
+        return;
+      }
+
+      grid.innerHTML = list.slice(0, 6).map(np => {
+        const side = String(np.side || "WAIT").toUpperCase();
+        const isBuy = side === "BUY";
+        const sideColor = isBuy ? "text-blue-400" : "text-rose-400";
+        const borderCol = isBuy ? "border-blue-500/60" : "border-rose-500/60";
+        const pct = isBuy ? np.buy_pct : np.sell_pct;
+        const cd = countdownLabel(np.event_time_utc);
+        return `
+          <div class="bg-slate-950 border ${borderCol} rounded-xl p-4 space-y-2 shadow-lg">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-amber-300">Axion Gold AI</span>
+              <span class="font-mono text-slate-400">#${escapeHtml(np.order_no)} · ${escapeHtml(np.tf || "M1")}</span>
+            </div>
+            <div class="text-xs font-bold text-amber-200 font-mono">วันที่เวลาออเดอร์ : ${escapeHtml(np.created_th || "-")}</div>
+            <div class="ax-countdown text-sm font-mono font-black px-2.5 py-1 rounded ${cd.done ? "bg-slate-800 text-slate-400" : "bg-amber-950/90 text-amber-300 border border-amber-600/60"}" data-end="${escapeHtml(np.event_time_utc || "")}">${escapeHtml(cd.text)}</div>
+            <div class="flex items-baseline justify-between">
+              <div class="text-3xl font-black tracking-wider ${sideColor}">${escapeHtml(side)}</div>
+              <div class="text-base font-extrabold ${sideColor}">${escapeHtml(side)} ${escapeHtml(pct ?? "-")}%</div>
+            </div>
+            <div class="font-mono text-xs bg-slate-900 rounded-lg p-2.5 border border-slate-800 space-y-1">
+              <div><span class="text-slate-400">จุดเข้า</span> <span class="text-lg font-black text-amber-300">${escapeHtml(np.entry ?? "-")}</span></div>
+              <div><span class="text-blue-400 font-bold">TP1</span> <span class="text-slate-100">${escapeHtml(np.take_profit_1 ?? "-")}</span> · <span class="text-blue-400 font-bold">TP2</span> <span class="text-slate-100">${escapeHtml(np.take_profit_2 ?? "-")}</span></div>
+              <div><span class="text-rose-400 font-bold">SL</span> <span class="text-rose-300 font-bold">${escapeHtml(np.stop_loss ?? "-")}</span></div>
+            </div>
+            ${np.tp_note ? `<div class="text-[11px] text-amber-200/90 leading-snug">${escapeHtml(np.tp_note)}</div>` : ""}
+            <div class="flex items-center justify-between text-[10px] font-mono">
+              <span class="text-slate-500">${escapeHtml(np.source || "AXION GOLD ICT-8")} ${escapeHtml(np.score_ratio || "")}</span>
+              <span class="${np.trade_status === 'WIN' ? 'text-emerald-400 font-bold' : (np.trade_status === 'LOSS' ? 'text-rose-400 font-bold' : 'text-sky-400')}">${escapeHtml(np.trade_status === 'WIN' ? ('🟢 ชนะ +' + np.pnl_points) : (np.trade_status === 'LOSS' ? ('🔴 แพ้ ' + np.pnl_points) : (np.trade_status || 'OPEN')))}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function applyGoldSnapshot(g) {
+      if (!g || !g.allowed) return;
+      document.getElementById("goldPriceVal").innerText = g.last_price != null ? g.last_price : "—";
+      document.getElementById("goldBuyPct").innerText = (g.last_buy_pct ?? 50) + "%";
+      document.getElementById("goldSellPct").innerText = (g.last_sell_pct ?? 50) + "%";
+      document.getElementById("goldTrendVal").innerText = g.last_trend || "—";
+      if (document.getElementById("goldMacroVal")) document.getElementById("goldMacroVal").innerText = g.last_
